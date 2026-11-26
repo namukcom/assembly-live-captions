@@ -64,6 +64,7 @@ test('ON AIR 채널은 wss를 먼저 연결해 버퍼링하고 /api/captions와 
   const source = 'wss://example.test', audioUrl = 'https://broadcast.test/live.m3u8';
   let noOnAir = false, missingCaptionSource = false, wsOpenedBeforeCaptions = false, bufferedSent = false, missedCorrection = false;
   let failPlaybackDates = false, failedPlaybackCaptionChannel = '';
+  let delayCommitteeDates = false, releaseCommitteeDates;
   const caption = (id, text) => ({ id, k: `${id * 100}:${id}`, text, final: false,
     at: `2026-10-14T08:00:0${id}Z` });
   const wsFrame = (segment, text, final = false, extra = {}) => ({
@@ -105,9 +106,20 @@ test('ON AIR 채널은 wss를 먼저 연결해 버퍼링하고 /api/captions와 
         { id: '33', name: '복지위', subject: '', statusText: '생중계 없음', onAir: false }] }) };
       const { pathname, searchParams } = new URL(url, 'http://test');
       const date = searchParams.get('date');
+      if (pathname === '/api/playback' && searchParams.get('group') === 'channel') return { ok: true, json: async () => ({
+        channels: [{ id: '77', name: '지난 위원회' }, { id: '24', name: '운영위' }],
+      }) };
+      if (pathname === '/api/playback' && searchParams.has('channel')) {
+        if (delayCommitteeDates) return new Promise(resolve => {
+          releaseCommitteeDates = () => resolve({ ok: true, json: async () => ({ dates: [{ day: '2026-10-11', subjects: [] }] }) });
+        });
+        return { ok: true, json: async () => ({ dates: searchParams.get('channel') === '77'
+          ? [{ day: '2026-10-13', subjects: ['오전 안건', '오후 안건'] }, { day: '2026-10-11', subjects: [] }]
+          : [{ day: '2026-10-12', subjects: [] }] }) };
+      }
       if (pathname === '/api/playback' && !date && failPlaybackDates) return { ok: false, status: 503 };
       if (pathname === '/api/playback') return { ok: true, json: async () => date ? { day: date, channels: date === '2026-10-13'
-        ? [{ id: '77', name: '지난 위원회', count: 1 }, { id: '33', name: '복지위', count: 1 }]
+        ? [{ id: '77', name: '지난 위원회', count: 1, subjects: ['오전 안건', '오후 안건'] }, { id: '33', name: '복지위', count: 1, subjects: [] }]
         : [{ id: '24', name: '운영위', count: 1 }] } : { dates: ['2026-10-13', '2026-10-12'] } };
       if (pathname === '/api/captions' && searchParams.get('channel') === failedPlaybackCaptionChannel) return { ok: false, status: 503 };
       if (date && date !== '2026-10-14') return { ok: true, json: async () => ({ day: date,
@@ -202,10 +214,34 @@ test('ON AIR 채널은 wss를 먼저 연결해 버퍼링하고 /api/captions와 
   assert.equal(streams[1].closed, true); assert.equal(nodes.connect.disabled, true);
   assert.equal(nodes['live-toolbar'].hidden, true);
   assert.equal(nodes['playback-date'].value, '2026-10-13');
+  assert.equal(nodes['playback-date'].children[0].textContent, '2026-10-13 (화)');
   assert.deepEqual(nodes['playback-channel'].children.map(option => option.value), ['77', '33']);
+  assert.deepEqual(nodes['playback-channel'].children.map(option => option.textContent), [
+    '지난 위원회 · 오전 안건 외 1건', '복지위 · 안건명 없음',
+  ]);
+  assert.equal(nodes['playback-agenda'].textContent, '오전 안건 · 오후 안건');
+  assert.equal(nodes.count.textContent, '2026-10-13 (화) · 지난 위원회');
   assert.ok(requests.some(url => url.includes('/api/captions?channel=77&date=2026-10-13')));
   assert.equal(nodes.rows.children[0].textContent, '지난 날짜의 확정 자막');
   assert.equal(scroller.scrollTop, 0);
+  nodes['playback-by-committee'].onclick(); await settle(); await settle(); flush();
+  assert.equal(nodes['playback-by-committee'].attributes['aria-pressed'], 'true');
+  assert.equal(nodes['playback-filters'].children[0], nodes['playback-channel-field']);
+  assert.equal(nodes['playback-channel'].value, '77');
+  assert.equal(nodes['playback-date'].value, '2026-10-13');
+  assert.deepEqual(nodes['playback-date'].children.map(option => option.value), ['2026-10-13', '2026-10-11']);
+  assert.equal(nodes['playback-date'].children[0].textContent, '2026-10-13 (화) · 오전 안건 외 1건');
+  nodes['playback-date'].value = '2026-10-11'; nodes['playback-date'].onchange(); await settle(); flush();
+  assert.ok(requests.some(url => url.includes('/api/captions?channel=77&date=2026-10-11')));
+  assert.equal(nodes['playback-agenda'].hidden, true);
+  nodes['playback-date'].value = '2026-10-13'; nodes['playback-date'].onchange(); await settle(); flush();
+  delayCommitteeDates = true;
+  nodes['playback-channel'].value = '24'; nodes['playback-channel'].onchange(); await settle();
+  nodes['playback-by-date'].onclick(); await settle(); await settle(); flush();
+  releaseCommitteeDates(); await settle(); flush();
+  assert.equal(nodes['playback-filters'].children[0], nodes['playback-date-field']);
+  assert.equal(nodes['playback-channel'].value, '77', '늦은 위원회별 응답이 날짜별 선택을 변경하지 않는다');
+  assert.equal(nodes['playback-date'].value, '2026-10-13');
   failedPlaybackCaptionChannel = '33';
   nodes['playback-channel'].value = '33'; nodes['playback-channel'].onchange(); await settle(); flush();
   assert.equal(nodes['playback-retry'].hidden, false);

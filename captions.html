@@ -178,8 +178,11 @@ body.media-expanded .top-panel,body.media-expanded>.controls{visibility:hidden}
 .view-nav{display:flex;gap:4px;width:max-content;max-width:100%;padding:4px;margin:0 0 8px;background:var(--surface-bg);border:1px solid var(--border);border-radius:12px}
 .view-nav button{min-height:44px;padding:4px 18px;border-color:transparent;background:transparent;font-size:14px;font-weight:700}
 .view-nav button[aria-pressed=true]{background:var(--pressed-bg);border-color:var(--accent);color:var(--pressed-text)}
-.archive-bar{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr) auto;gap:5px 12px;align-items:end;padding:10px 12px;background:var(--surface-bg);border:1px solid var(--border);border-radius:12px}
-.archive-bar label{display:grid;gap:2px;min-width:0;color:var(--muted);font-size:12px}
+.archive-bar{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:5px 12px;align-items:end;padding:10px 12px;background:var(--surface-bg);border:1px solid var(--border);border-radius:12px}
+.archive-order{grid-column:1/-1;display:flex;gap:6px}
+.archive-order button{padding:4px 14px;font-size:14px}
+.archive-filters{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:6px 12px;min-width:0}
+.archive-field{display:grid;gap:2px;min-width:0;color:var(--muted);font-size:12px}
 .archive-bar select{width:100%;min-height:44px;font-size:16px}
 .archive-bar button{min-height:44px}.archive-bar p{grid-column:1/-1;margin:0;color:var(--muted);font-size:12px;line-height:1.5}
 .search-panel .search-field{display:flex;gap:8px;width:100%}
@@ -191,7 +194,8 @@ body.media-expanded .top-panel,body.media-expanded>.controls{visibility:hidden}
 body.archive-view .toolbar-settings{display:flex;justify-content:flex-end}
 body.archive-view .follow-controls{display:flex;flex-wrap:wrap}
 body.archive-view #count{font-size:15px;color:var(--text)}
-@media(max-width:480px){.view-nav button{padding-inline:15px}.archive-bar{gap:4px 7px;padding:8px}.archive-bar select{padding-inline:7px}.archive-bar button{padding-inline:8px}}
+#playback-agenda{margin:4px 0 0;color:var(--muted);font-size:14px;overflow-wrap:anywhere}
+@media(max-width:480px){.view-nav button{padding-inline:15px}.archive-bar{gap:4px 7px;padding:8px}.archive-filters{column-gap:7px}.archive-bar select{padding-inline:7px}.archive-bar button{padding-inline:8px}}
 </style>
 </head>
 <body>
@@ -211,8 +215,20 @@ body.archive-view #count{font-size:15px;color:var(--text)}
     <span id="channel-refresh-status" class="note" role="status" aria-live="polite">채널 목록 확인 중</span>
   </section>
   <section id="playback-controls" class="archive-bar" aria-label="Playback 기록 선택" hidden>
-    <label>기록 날짜<select id="playback-date" disabled></select></label>
-    <label>위원회<select id="playback-channel" disabled></select></label>
+    <div class="archive-order" role="group" aria-label="기록 찾는 방법">
+      <button id="playback-by-date" type="button" aria-pressed="true">날짜별</button>
+      <button id="playback-by-committee" type="button" aria-pressed="false">위원회별</button>
+    </div>
+    <div id="playback-filters" class="archive-filters">
+      <div id="playback-date-field" class="archive-field">
+        <label for="playback-date">기록 날짜</label>
+        <select id="playback-date" disabled></select>
+      </div>
+      <div id="playback-channel-field" class="archive-field">
+        <label for="playback-channel">위원회</label>
+        <select id="playback-channel" disabled></select>
+      </div>
+    </div>
     <button id="playback-retry" type="button" hidden>다시 시도</button>
     <p id="playback-status" role="status"></p>
   </section>
@@ -248,6 +264,7 @@ body.archive-view #count{font-size:15px;color:var(--text)}
   <label>방송 오디오 주소 <input id="audio-url" type="url"></label>
 </details>
 <div id="count" aria-live="polite"></div>
+<p id="playback-agenda" hidden></p>
 <section id="rows" aria-label="자막"></section>
 </div>
 </main>

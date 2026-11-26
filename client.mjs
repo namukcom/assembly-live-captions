@@ -14,11 +14,24 @@ let channelOptionsKey = '', refreshingChannels = null, channelRefreshRequest, re
 let chromeTimer = null;
 let keyboardNavigation = false;
 let playbackMode = false, playbackRequest, playbackDay = '', playbackChannel = '', archiveChannels = [];
+let playbackOrder = 'date', playbackCommittees = [], archivedCommitteeDays = [];
 let captionLoadError = false, searchContext = false, searchMatches = [], activeMatchId = null, activeMatchNode = null;
 const highlighted = new WeakMap();
+const weekdayFormatter = new Intl.DateTimeFormat('ko-KR', { weekday: 'short', timeZone: 'UTC' });
 
 function selectedChannel() { return (playbackMode ? archiveChannels : channels).find(channel => channel.id === channelId) ?? null; }
 function selectedDay() { return playbackMode ? playbackDay : config?.today || ''; }
+
+function playbackDateLabel(day) {
+  // The server sends a Korean calendar date. UTC keeps its weekday independent of the browser time zone.
+  return `${day} (${weekdayFormatter.format(new Date(day))})`;
+}
+
+function playbackChannelLabel({ name, subjects = [] }) {
+  if (!subjects.length) return `${name} · 안건명 없음`;
+  const more = subjects.length > 1 ? ` 외 ${subjects.length - 1}건` : '';
+  return `${name} · ${subjects[0]}${more}`;
+}
 
 function keepChromeVisible() {
   if (chromeTimer !== null) window.clearTimeout?.(chromeTimer);
@@ -218,9 +231,16 @@ function render() {
   }
   const channel = selectedChannel();
   const day = viewDay || selectedDay();
-  const count = channel ? `${day} · ${channel.name} · ${captions.size}개 자막${query ? ` · 검색 ${matchCount}개` : ''}` :
-    playbackMode ? '' : 'ON AIR 채널 없음';
-  if ($('count').textContent !== count) $('count').textContent = count;
+  let summary = playbackMode ? '' : 'ON AIR 채널 없음';
+  if (channel) {
+    summary = playbackMode ? `${playbackDateLabel(day)} · ${channel.name}` : `${day} · ${channel.name} · ${captions.size}개 자막`;
+    if (query) summary += ` · 검색 ${matchCount}개`;
+  }
+  if ($('count').textContent !== summary) $('count').textContent = summary;
+  const agenda = $('playback-agenda');
+  const subject = playbackMode ? (channel?.subjects || []).join(' · ') : '';
+  if (agenda.textContent !== subject) agenda.textContent = subject;
+  if (agenda.hidden !== !subject) agenda.hidden = !subject;
   syncSearchResults(query);
   mediaController?.setCaptions(sourceRows, {
     live: Boolean(!playbackMode && config && day === config.today),
@@ -505,30 +525,73 @@ function selectPlaybackChannel(id) {
   loadView();
 }
 
-async function loadPlayback(date = '') {
+function selectCommitteeDate(day) {
+  const date = archivedCommitteeDays.find(item => item.day === day);
+  const committee = playbackCommittees.find(item => item.id === $('playback-channel').value);
+  playbackDay = date?.day || '';
+  archiveChannels = date && committee ? [{ ...committee, subjects: date.subjects }] : [];
+  selectPlaybackChannel(archiveChannels[0]?.id || '');
+}
+
+function switchPlaybackOrder(order) {
+  if (!playbackMode || playbackOrder === order) return;
+  playbackOrder = order;
+  const committeeFirst = order === 'committee';
+  $('playback-by-date').setAttribute('aria-pressed', String(!committeeFirst));
+  $('playback-by-committee').setAttribute('aria-pressed', String(committeeFirst));
+  const dateField = $('playback-date-field'), channelField = $('playback-channel-field');
+  $('playback-filters').replaceChildren(...(committeeFirst ? [channelField, dateField] : [dateField, channelField]));
+  loadPlayback(); syncLayout();
+}
+
+async function loadPlayback(primary = '') {
   playbackRequest?.abort();
   const request = playbackRequest = new AbortController();
   const status = $('playback-status');
   const dateSelect = $('playback-date'), channelSelect = $('playback-channel');
+  const committeeFirst = playbackOrder === 'committee';
+  const primarySelect = committeeFirst ? channelSelect : dateSelect;
+  const secondarySelect = committeeFirst ? dateSelect : channelSelect;
   status.textContent = '저장 기록 목록 불러오는 중';
-  if (!date) setOptions(dateSelect, [], '');
-  setOptions(channelSelect, [], '');
-  archiveChannels = []; channelId = '';
+  if (!primary) setOptions(primarySelect, [], '');
+  setOptions(secondarySelect, [], '');
+  archiveChannels = []; archivedCommitteeDays = []; channelId = '';
   loadView();
   try {
-    if (!date) {
-      const { dates } = await getJson('/api/playback', { signal: request.signal });
+    if (!primary) {
+      const catalog = await getJson(committeeFirst ? '/api/playback?group=channel' : '/api/playback', { signal: request.signal });
       if (request.signal.aborted) return;
-      date = dates.includes(playbackDay) ? playbackDay : dates[0] || '';
-      setOptions(dateSelect, dates.map(day => [day, day]), date);
+      if (committeeFirst) {
+        playbackCommittees = catalog.channels;
+        const options = playbackCommittees.map(({ id, name }) => [id,
+          playbackCommittees.some(other => other.id !== id && other.name === name) ? `${name} · 채널 ${id}` : name,
+        ]);
+        primary = playbackCommittees.find(channel => channel.id === playbackChannel)?.id || playbackCommittees[0]?.id || '';
+        setOptions(channelSelect, options, primary);
+      } else {
+        const { dates } = catalog;
+        primary = dates.includes(playbackDay) ? playbackDay : dates[0] || '';
+        setOptions(dateSelect, dates.map(day => [day, playbackDateLabel(day)]), primary);
+      }
     }
-    if (!date) { status.textContent = '저장된 자막 기록이 없습니다.'; return; }
-    const response = await getJson(`/api/playback?date=${encodeURIComponent(date)}`, { signal: request.signal });
+    if (!primary) { status.textContent = '저장된 자막 기록이 없습니다.'; return; }
+    const filter = committeeFirst ? 'channel' : 'date';
+    const response = await getJson(`/api/playback?${filter}=${encodeURIComponent(primary)}`, { signal: request.signal });
     if (request.signal.aborted) return;
+    if (committeeFirst) {
+      archivedCommitteeDays = response.dates;
+      const day = archivedCommitteeDays.find(item => item.day === playbackDay)?.day || archivedCommitteeDays[0]?.day || '';
+      setOptions(dateSelect, archivedCommitteeDays.map(({ day, subjects }) => [day,
+        playbackChannelLabel({ name: playbackDateLabel(day), subjects }),
+      ]), day);
+      status.textContent = archivedCommitteeDays.length ? '기록 날짜를 선택하세요.' : '이 위원회의 저장 기록이 없습니다.';
+      selectCommitteeDate(day);
+      return;
+    }
     playbackDay = response.day;
     archiveChannels = response.channels;
     const id = archiveChannels.find(channel => channel.id === playbackChannel)?.id || archiveChannels[0]?.id || '';
-    setOptions(channelSelect, archiveChannels.map(({ id, name, count }) => [id, `${name} · ${count.toLocaleString('ko-KR')}개`]), id);
+    setOptions(channelSelect, archiveChannels.map(channel => [channel.id, playbackChannelLabel(channel)]), id);
     status.textContent = archiveChannels.length ? `${archiveChannels.length}개 위원회 기록` : '이 날짜에 저장된 자막이 없습니다.';
     selectPlaybackChannel(id);
   } catch {
@@ -643,9 +706,11 @@ $('channel').onchange = () => activateChannel($('channel').value);
 $('refresh-channels').onclick = () => refreshChannels(true);
 $('onair-view').onclick = () => switchView(false);
 $('playback-view').onclick = () => switchView(true);
-$('playback-date').onchange = () => loadPlayback($('playback-date').value);
-$('playback-channel').onchange = () => selectPlaybackChannel($('playback-channel').value);
-$('playback-retry').onclick = () => loadPlayback($('playback-date').value);
+$('playback-by-date').onclick = () => switchPlaybackOrder('date');
+$('playback-by-committee').onclick = () => switchPlaybackOrder('committee');
+$('playback-date').onchange = () => playbackOrder === 'committee' ? selectCommitteeDate($('playback-date').value) : loadPlayback($('playback-date').value);
+$('playback-channel').onchange = () => playbackOrder === 'committee' ? loadPlayback($('playback-channel').value) : selectPlaybackChannel($('playback-channel').value);
+$('playback-retry').onclick = () => loadPlayback($(playbackOrder === 'committee' ? 'playback-channel' : 'playback-date').value);
 function resetSearch() {
   $('search-panel').hidden = true;
   $('search-toggle').setAttribute('aria-expanded', 'false');

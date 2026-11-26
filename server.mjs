@@ -219,6 +219,17 @@ if (location.hostname === ${JSON.stringify(gaHostname)}) {
       }
       if (url.pathname === '/api/dates') { json(response, 200, { dates: store.dates() }); return; }
       if (url.pathname === '/api/playback') {
+        const defaultCommittee = { id: 'default', name: broadcast?.committee || '방송' };
+        if (url.searchParams.get('group') === 'channel') {
+          const channels = channelManager ? store.playbackCommittees() : store.playbackDates(source).length ? [defaultCommittee] : [];
+          json(response, 200, { channels }); return;
+        }
+        const channel = url.searchParams.get('channel');
+        if (channel) {
+          const dates = channelManager ? store.playbackCommitteeDates(channel) : channel === 'default' ?
+            store.playbackDates(source).map(day => ({ day, subjects: [] })) : [];
+          json(response, 200, { channel, dates }); return;
+        }
         if (!url.searchParams.has('date')) {
           json(response, 200, { dates: store.playbackDates(channelManager ? null : source) }); return;
         }
@@ -226,9 +237,12 @@ if (location.hostname === ${JSON.stringify(gaHostname)}) {
         const channels = channelManager ? store.playbackChannels(day) : [];
         if (!channelManager) {
           const count = store.countForSource(day, source);
-          if (count) channels.push({ id: 'default', name: broadcast?.committee || '방송', count });
+          if (count) channels.push({ ...defaultCommittee, count });
         }
-        json(response, 200, { day, channels }); return;
+        const subjects = channelManager ? store.playbackSubjects(day) : new Map();
+        json(response, 200, { day, channels: channels.map(channel => ({
+          ...channel, subjects: [...(subjects.get(channel.id) || [])],
+        })) }); return;
       }
       if (url.pathname === '/api/captions') {
         const day = dayParam(url), mode = modeParam(url), channel = selectedChannel(url, false, day);

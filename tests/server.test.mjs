@@ -129,18 +129,43 @@ test('Playback 목록은 실제 저장된 날짜와 채널을 제공하고 지�
   app.store.rememberChannelMeta({ channelId: '45', name: '행안위' });
   app.store.ingest(raw(1, '오늘 방송 목록에 없는 채널의 기록'), source, at, '45');
   app.store.ingest(raw(1, '다른 날짜의 기록'), source, '2026-10-13T08:00:00Z', '25');
+  for (const [scheduleCode, subject] of [['am', '오전 안건 [10:00]'], ['duplicate', '오전 안건'], ['pm', '오후 안건'], ['blank', '']]) {
+    app.store.rememberChannelMeta({ channelId: '45', scheduleCode, subject, scheduled: true, at });
+  }
+  app.store.rememberChannelMeta({ channelId: '45', subject: '전날 안건', scheduled: true, at: '2026-10-13T08:00:00Z' });
   app.store.rememberChannelSource('45', source);
   app.store.ingest(raw(2, '이전 DB에서 이어받은 기록'), source, at);
 
   const dates = await (await fetch(`${base}/api/playback`)).json();
   assert.deepEqual(dates.dates, [day, '2026-10-13']);
   const selection = await (await fetch(`${base}/api/playback?date=${day}`)).json();
-  assert.deepEqual(selection.channels, [{ id: '45', name: '행안위', count: 2 }]);
+  assert.deepEqual(selection.channels, [{ id: '45', name: '행안위', count: 2, subjects: ['오전 안건', '오후 안건'] }]);
+  const older = await (await fetch(`${base}/api/playback?date=2026-10-13`)).json();
+  assert.deepEqual(older.channels, [{ id: '25', name: '25', count: 1, subjects: [] }]);
+  const committees = await (await fetch(`${base}/api/playback?group=channel`)).json();
+  assert.deepEqual(committees.channels, [{ id: '25', name: '25' }, { id: '45', name: '행안위' }]);
+  const committeeDates = await (await fetch(`${base}/api/playback?channel=45`)).json();
+  assert.deepEqual(committeeDates.dates, [{ day, subjects: ['오전 안건', '오후 안건'] }]);
   const history = await fetch(`${base}/api/captions?channel=45&date=${day}`);
   assert.equal(history.status, 200);
   assert.equal((await history.json()).rows.length, 2);
   assert.equal((await fetch(`${base}/api/export?channel=45&date=${day}`)).status, 200);
   assert.equal((await fetch(`${base}/api/events?channel=45&date=${day}`)).status, 404);
+});
+
+test('단일 채널 Playback도 안건 목록을 반환한다', async t => {
+  const { app, base } = await start(t);
+  app.store.ingest(raw(1, '단일 채널 기록'), source, at);
+  const response = await fetch(`${base}/api/playback?date=${day}`);
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), {
+    day,
+    channels: [{ id: 'default', name: '방송', count: 1, subjects: [] }],
+  });
+  const committees = await (await fetch(`${base}/api/playback?group=channel`)).json();
+  assert.deepEqual(committees.channels, [{ id: 'default', name: '방송' }]);
+  const dates = await (await fetch(`${base}/api/playback?channel=default`)).json();
+  assert.deepEqual(dates.dates, [{ day, subjects: [] }]);
 });
 
 test('GA는 ID가 없으면 삽입하지 않고 설정한 운영 도메인에서만 실행한다', async t => {
