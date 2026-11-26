@@ -5,7 +5,7 @@ const $ = id => document.getElementById(id);
 const channelStorageKey = 'assembly-caption-channel';
 let config, mediaController, stream, loadAbort, reconnectTimer = null, generation = 0, wantsLive = true, loading = false, bufferingLive = false;
 let collectorState = 'connecting', followFrame = null, renderFrame = null, layoutFrame = null;
-let captions = new Map(), records = new Map(), segmentIds = new Map(), lastServerId = 0, nextLiveId = 1, nextRecordId = 1;
+let captions = new Map(), records = new Map(), segmentIds = new Map(), lastServerCursor = 0, nextLiveId = 1, nextRecordId = 1;
 let articles = new Map(), rawArticles = new Map(), dirtyStructure = true;
 let orderedCaptions = null, finalCaptions = null, orderedRecords = null, renderedRows = null, renderedCount = 0, renderedSlot = null, latestArticle = null;
 const pendingCaptionUpdates = new Set(), pendingRecordUpdates = new Set(), layoutHeights = new Map();
@@ -305,16 +305,22 @@ function openStream(token, buffered) {
   };
 }
 
-async function fetchCaptionsSince(after, mode, token, setViewDay = false) {
-  let first = setViewDay;
+async function fetchCaptionPages(mode, token, since = null) {
+  const changes = since !== null;
+  const cursorParam = changes ? 'since' : 'after';
+  let position = since ?? 0;
   while (true) {
-    const page = await getJson(`/api/captions?channel=${encodeURIComponent(channelId)}&date=${encodeURIComponent($('date').value)}&mode=${mode}&after=${after}&limit=1000`, { signal: loadAbort.signal });
+    const page = await getJson(`/api/captions?channel=${encodeURIComponent(channelId)}&date=${encodeURIComponent($('date').value)}&mode=${mode}&${cursorParam}=${position}&limit=1000`, { signal: loadAbort.signal });
     if (token !== generation) return false;
-    if (first) { viewDay = page.day; first = false; }
-    if (page.rows.length) lastServerId = Math.max(lastServerId, page.rows.at(-1).id);
+    if (!changes && position === 0) {
+      viewDay = page.day;
+      // Keep the first page's cursor so edits during snapshot pagination can be replayed.
+      lastServerCursor = page.cursor;
+    }
     for (const row of page.rows) mode === 'raw' ? applyRecord(row) : applyCaption(row);
+    if (changes) lastServerCursor = page.hasMore ? page.next : Math.max(page.next, page.cursor);
     if (!page.hasMore) return true;
-    after = page.next;
+    position = page.next;
   }
 }
 
@@ -327,7 +333,7 @@ async function resumeView() {
   updateStatus();
   try {
     const mode = $('mode').value === 'raw' ? 'raw' : 'clean';
-    const completed = await fetchCaptionsSince(lastServerId, mode, token, false);
+    const completed = await fetchCaptionPages(mode, token, lastServerCursor);
     if (!completed) return;
     bufferingLive = false;
     for (const raw of buffered) handleLiveMessage(raw, true);
@@ -346,7 +352,7 @@ async function loadView() {
   keepChromeVisible();
   const token = ++generation;
   closeStream(); loadAbort?.abort(); loadAbort = new AbortController();
-  captions = new Map(); records = new Map(); segmentIds = new Map(); lastServerId = 0; nextLiveId = 1; nextRecordId = 1;
+  captions = new Map(); records = new Map(); segmentIds = new Map(); lastServerCursor = 0; nextLiveId = 1; nextRecordId = 1;
   articles = new Map(); rawArticles = new Map(); dirtyStructure = true;
   orderedCaptions = finalCaptions = orderedRecords = renderedRows = null; renderedCount = 0; renderedSlot = null; latestArticle = null;
   pendingCaptionUpdates.clear(); pendingRecordUpdates.clear();
@@ -356,7 +362,7 @@ async function loadView() {
   openStream(token, buffered);
   try {
     const mode = $('mode').value === 'raw' ? 'raw' : 'clean';
-    const completed = await fetchCaptionsSince(0, mode, token, true);
+    const completed = await fetchCaptionPages(mode, token);
     if (!completed) return;
     bufferingLive = false;
     for (const raw of buffered) handleLiveMessage(raw, true);

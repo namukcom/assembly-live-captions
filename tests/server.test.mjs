@@ -57,6 +57,31 @@ test('기록 스냅샷을 불러오는 동안의 수정도 SSE로 이어받고 �
   assert.equal((await resumed.next('caption')).cursor, missed.cursor);
 });
 
+test('재접속 시 이전 문장의 수정본을 원래 ID와 새 변경 순번으로 전달한다', { timeout: 10000 }, async t => {
+  const { app, base } = await start(t);
+  const first = app.store.ingest(raw(1, '첫 확정본'), source, at);
+  app.store.ingest(raw(2, '다음 문장'), source, at);
+  const before = app.store.cursor();
+  const revised = app.store.ingest(raw(1, '수정된 확정본'), source, at);
+  assert.equal(revised.caption.id, first.caption.id);
+  assert.ok(revised.cursor > before);
+  const added = app.store.ingest(raw(3, '새 문장'), source, at);
+
+  const page = await (await fetch(`${base}/api/captions?date=${day}&since=${before}&limit=1`)).json();
+  assert.deepEqual(page.rows.map(row => [row.id, row.text]), [[first.caption.id, revised.caption.text]]);
+  assert.equal(page.next, revised.cursor);
+  assert.equal(page.hasMore, true);
+  const next = await (await fetch(`${base}/api/captions?date=${day}&since=${page.next}&mode=raw`)).json();
+  assert.deepEqual(next.rows.map(row => row.id), [added.caption.id]);
+
+  const stream = await sse(base, 0, before); t.after(() => stream.close());
+  const replay = await stream.next('caption');
+  assert.equal(replay.caption.id, first.caption.id);
+  assert.equal(replay.caption.text, revised.caption.text);
+  assert.equal(replay.cursor, revised.cursor);
+  assert.equal((await stream.next('caption')).cursor, added.cursor);
+});
+
 test('오늘 기록, TXT 저장, JSON 제거, 잘못된 요청과 오디오 비중계 경로를 확인한다', async t => {
   const { app, base } = await start(t);
   app.store.ingest(raw(1, '초안', false), source, at);

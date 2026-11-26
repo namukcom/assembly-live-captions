@@ -217,11 +217,17 @@ if (location.hostname === ${JSON.stringify(gaHostname)}) {
       if (url.pathname === '/api/dates') { json(response, 200, { dates: store.dates() }); return; }
       if (url.pathname === '/api/captions') {
         const channel = selectedChannel(url, false), day = dayParam(url), mode = modeParam(url);
-        const after = integer(url.searchParams.get('after'), 0);
+        const since = integer(url.searchParams.get('since'), null);
         const limit = Math.max(1, integer(url.searchParams.get('limit'), 1000, 2000));
         const cursor = store.cursor();
-        const rows = store.rows({ day, mode, after, limit, source: channel.source,
-          channelId: channelManager ? channel.id : null, historySources: channel.historySources });
+        const query = { day, mode, limit, source: channel.source,
+          channelId: channelManager ? channel.id : null, historySources: channel.historySources };
+        if (since !== null) {
+          const { rows, next } = store.changedRows({ ...query, since });
+          json(response, 200, { channel: channel.id, day, mode, rows, cursor, next, hasMore: rows.length === limit }); return;
+        }
+        const after = integer(url.searchParams.get('after'), 0);
+        const rows = store.rows({ ...query, after });
         json(response, 200, { channel: channel.id, day, mode, rows, cursor,
           next: rows.at(-1)?.id ?? after, hasMore: rows.length === limit }); return;
       }

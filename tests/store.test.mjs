@@ -33,7 +33,7 @@ test('미완성 초안은 DB에 저장하지 않고 완성 문장과 화자 분�
     ]);
     assert.equal(store.rows({ day: '2026-10-14', mode: 'final' }).length, 2);
     assert.equal([...store.records('2026-10-14')].length, 2);
-    assert.deepEqual(store.eventsAfter(1, '2026-10-14').map(item => item.cursor), [2]);
+    assert.deepEqual(store.eventsAfter(1, '2026-10-14').map(item => [item.caption.id, item.cursor]), [[2, 2], [1, late.cursor]]);
   } finally { store.close(); }
 });
 
@@ -41,13 +41,17 @@ test('서버 재시작 후 기록이 유지되고 다른 날짜와 방송 구간
   const filename = join(tmpdir(), `caption-${randomUUID()}.sqlite`);
   let store = new CaptionStore(filename);
   try {
-    store.ingest(raw(1, '첫 방송', true, 100), source, at);
+    const first = store.ingest(raw(1, '첫 방송', true, 100), source, at);
     store.ingest(raw(1, '새 방송', true, 200), source, at);
     store.ingest(raw(1, '다음 날', true, 100), source, '2026-10-14T15:00:01Z');
+    const before = store.cursor();
+    const revised = store.ingest(raw(1, '첫 방송 수정', true, 100), source, at);
     store.close(); store = new CaptionStore(filename);
     assert.equal(store.rows({ day: '2026-10-14' }).length, 2);
     assert.equal(store.rows({ day: '2026-10-15' })[0].text, '다음 날');
-    assert.equal(store.cursor(), 3);
+    assert.equal(store.cursor(), revised.cursor);
+    const changes = store.eventsAfter(before, '2026-10-14', source);
+    assert.deepEqual(changes.map(event => [event.caption.id, event.caption.text]), [[first.caption.id, '첫 방송 수정']]);
     assert.deepEqual(store.dates().map(row => row.day), ['2026-10-15', '2026-10-14']);
   } finally {
     store.close();

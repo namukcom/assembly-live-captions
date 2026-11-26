@@ -59,7 +59,7 @@ test('ON AIR 채널은 wss를 먼저 연결해 버퍼링하고 /api/captions와 
     setTimeout(fn) { const id = nextTimer++; timers.set(id, fn); return id; }, clearTimeout(id) { timers.delete(id); },
     localStorage: { getItem(key) { return saved.get(key) ?? null; }, setItem(key, value) { saved.set(key, value); } } };
   const source = 'wss://example.test', audioUrl = 'https://broadcast.test/live.m3u8';
-  let noOnAir = false, missingCaptionSource = false, wsOpenedBeforeCaptions = false, bufferedSent = false;
+  let noOnAir = false, missingCaptionSource = false, wsOpenedBeforeCaptions = false, bufferedSent = false, missedCorrection = false;
   const caption = (id, text) => ({ id, k: `${id * 100}:${id}`, text, final: false,
     at: `2026-10-14T08:00:0${id}Z` });
   const wsFrame = (segment, text, final = false, extra = {}) => ({
@@ -96,6 +96,10 @@ test('ON AIR 채널은 wss를 먼저 연결해 버퍼링하고 /api/captions와 
           source: missingCaptionSource ? null : source, audioUrl, collector: { state: 'connected' } },
         { id: '33', name: '복지위', subject: '', statusText: '생중계 없음', onAir: false }] }) };
       const after = new URL(url, 'http://test').searchParams.get('after');
+      const since = new URL(url, 'http://test').searchParams.get('since');
+      if (since !== null) return { ok: true, json: async () => ({ day: '2026-10-14',
+        rows: missedCorrection ? [{ ...caption(1, '재접속 중 받은 이전 문장 수정본'), final: true }] : [],
+        cursor: missedCorrection ? 5 : 3, hasMore: false, next: missedCorrection ? 5 : Number(since) }) };
       if (after === '0' && streams.length === 1) {
         wsOpenedBeforeCaptions = true;
         if (!bufferedSent) {
@@ -168,11 +172,14 @@ test('ON AIR 채널은 wss를 먼저 연결해 버퍼링하고 /api/captions와 
   nodes.connect.checked = false; nodes.connect.onchange(); assert.equal(streams[0].closed, true); assert.equal(nodes.connect.checked, false);
   assert.equal(document.body.classList.contains('chrome-hidden'), false, '자막을 멈추면 도구를 계속 표시한다');
   assert.equal(timers.size, 0, '자막을 멈추면 유휴 숨김 타이머를 해제한다');
+  missedCorrection = true;
   nodes.connect.checked = true; nodes.connect.onchange(); await settle(); flush(); assert.equal(streams.length, 2);
   assert.equal(nodes.rows.replaceCalls, replaceBeforePause, '일시정지 후 재개해도 전체 자막 목록을 새로고침하지 않는다');
   assert.equal(nodes.rows.children[0], firstChildBeforePause, '기존 자막 DOM 노드를 그대로 유지한다');
+  assert.equal(firstChildBeforePause.textContent, '재접속 중 받은 이전 문장 수정본');
   assert.equal(scroller.scrollTop, 320, '새 자막 따라가기가 꺼져 있으면 재개 시 스크롤 위치를 유지한다');
-  assert.ok(requests.at(-1).includes('after=2'), '재개 시 마지막으로 받은 서버 ID 이후만 증분 조회한다');
+  assert.ok(requests.at(-1).includes('since=1'), '재개 시 첫 스냅샷의 변경 순번부터 수정본을 조회한다');
+  missedCorrection = false;
   nodes.follow.checked = true;
   nodes.date.value = '2026-10-13'; nodes.date.onchange(); await settle(); await settle(); flush();
   assert.equal(streams[1].closed, true); assert.equal(nodes.connect.disabled, true);
