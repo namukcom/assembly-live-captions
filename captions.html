@@ -41,11 +41,10 @@ button{cursor:pointer;touch-action:manipulation}
 button.primary{background:var(--accent);color:var(--accent-text);border-color:var(--accent)}
 button:hover{filter:brightness(1.12)}button:disabled{opacity:.55;cursor:wait}
 :focus-visible{outline:3px solid var(--focus);outline-offset:2px}
-.controls{position:fixed;z-index:10;left:0;right:0;bottom:0;max-height:50vh;max-height:50dvh;overflow:auto;overscroll-behavior:contain;padding:12px max(16px,env(safe-area-inset-right,0px)) calc(12px + env(safe-area-inset-bottom,0px)) max(16px,env(safe-area-inset-left,0px));background:var(--surface-bg);border-top:1px solid var(--border);box-shadow:0 -6px 24px #0003}
-.controls-inner{max-width:1160px;margin:auto;display:grid;gap:10px;min-width:0}
-.toolbar-top{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;align-items:center}
+.controls{position:fixed;z-index:10;left:0;right:0;bottom:0;max-height:50vh;max-height:50dvh;overflow:auto;overscroll-behavior:contain;padding:6px max(12px,env(safe-area-inset-right,0px)) calc(6px + env(safe-area-inset-bottom,0px)) max(12px,env(safe-area-inset-left,0px));background:var(--surface-bg);border-top:1px solid var(--border);box-shadow:0 -6px 24px #0003}
+.controls-inner{max-width:1160px;margin:auto;display:grid;gap:6px;min-width:0}
 .playback-settings{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;min-width:0}
-.playback-row{display:flex;align-items:center;justify-content:space-between;gap:10px;min-width:0;min-height:58px;padding:7px 10px 7px 12px;border:1px solid var(--border);border-radius:11px;background:var(--field-bg);cursor:pointer}
+.playback-row{display:flex;align-items:center;justify-content:space-between;gap:10px;min-width:0;min-height:48px;padding:4px 10px 4px 12px;border:1px solid var(--border);border-radius:11px;background:var(--field-bg);cursor:pointer}
 .playback-copy{display:flex;flex-direction:column;min-width:0;line-height:1.35}.playback-copy strong{font-size:14px}.playback-copy small{font-size:11px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .switch-control{position:relative;display:flex;flex:0 0 auto}
 .ios-toggle{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
@@ -56,10 +55,12 @@ button:hover{filter:brightness(1.12)}button:disabled{opacity:.55;cursor:wait}
 .ios-toggle:focus-visible+.switch-track{outline:3px solid var(--focus);outline-offset:3px}
 .ios-toggle:disabled+.switch-track{opacity:.45}.playback-row:has(.ios-toggle:disabled){cursor:wait;opacity:.65}
 #txt{min-height:44px;white-space:nowrap}
-.toolbar-settings{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:8px;align-items:end}
+.utility-row{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px}
+.toolbar-settings{display:flex;min-width:0;max-width:100%;gap:6px;align-items:center;margin-inline-start:auto}
+#live-mode{width:clamp(8rem,24vw,15rem)}
 .control-field{display:block;font-size:14px;min-width:0}
 .control-field select,.control-field input[type=search],.control-field input[type=date]{display:block;width:100%;margin-top:0;font-size:16px;min-height:44px}
-.follow-controls{display:flex;align-items:center;gap:8px 16px;min-width:0}
+.follow-controls{display:flex;flex-wrap:wrap;align-items:center;gap:0 10px;min-width:0}
 .check-field{display:flex;gap:8px;align-items:center;min-height:32px;cursor:pointer;font-size:14px}
 .check-field input[type=checkbox]{margin:0}
 input[type=checkbox]{accent-color:var(--accent);flex-shrink:0}
@@ -72,11 +73,11 @@ article:first-child{padding-top:24px}article:last-child{padding-bottom:24px}
 .source-settings input{width:100%;font-size:16px;margin-top:4px}.source-settings label{display:block;margin-top:12px}
 .note{font-size:14px;color:var(--muted)}
 #count{font-size:12px;color:var(--subtle)}
-.top-panel{position:fixed;z-index:20;left:0;right:0;top:0;padding:12px max(16px,env(safe-area-inset-right,0px)) 12px max(16px,env(safe-area-inset-left,0px));background:var(--page-bg);border-bottom:1px solid var(--border);box-shadow:0 6px 24px #0003}
+.top-panel{position:fixed;z-index:20;left:0;right:0;top:0;padding:8px max(16px,env(safe-area-inset-right,0px)) 8px max(16px,env(safe-area-inset-left,0px));background:var(--page-bg);border-bottom:1px solid var(--border);box-shadow:0 6px 24px #0003}
 .top-inner{max-width:1160px;margin:auto}
-.title-row{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:8px}
-.top-panel h1{flex:0 0 auto;font-size:20px;margin:0;white-space:nowrap}
-.media-source-note{min-width:0;display:flex;justify-content:flex-end;gap:6px;font-size:11px;line-height:1.2;color:var(--muted);text-align:right}
+.title-row{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;margin-bottom:6px}
+.top-panel h1{font-size:20px;margin:0}
+.media-source-note{min-width:0;display:flex;justify-content:flex-end;gap:6px;margin-inline-start:auto;font-size:11px;line-height:1.2;color:var(--muted);text-align:right}
 .media-source-note span{white-space:nowrap}
 .media-source-note span+span::before{content:'· ';}
 .channel-bar{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 12px;align-items:end;padding:12px;background:var(--surface-bg);border:1px solid var(--border);border-radius:12px}
@@ -94,21 +95,18 @@ body.chrome-hidden #caption-scroller{top:var(--video-height,0px);bottom:0}
   html{--toolbar-height:340px}
   article{font-size:21px;line-height:2}
   .media-source-note{display:block;font-size:10px}.media-source-note span{display:block}.media-source-note span+span::before{content:none}
-  .toolbar-top{grid-template-columns:minmax(0,1fr);gap:8px}
-  .playback-row{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-rows:auto auto;gap:2px 6px;min-height:52px;padding:5px 8px}
+  .playback-row{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-rows:auto auto;gap:2px 6px;padding:4px 8px}
   .playback-copy{display:contents}.playback-copy strong{grid-column:1;grid-row:1;min-width:0;font-size:13px;line-height:1.2;white-space:nowrap}.playback-copy small{grid-column:1/-1;grid-row:2;display:block;min-width:0;font-size:9px;line-height:1.2}
   .switch-control{grid-column:2;grid-row:1;justify-self:end}
   .switch-track{width:44px;height:26px}.switch-track::after{width:22px;height:22px}.ios-toggle:checked+.switch-track::after{transform:translateX(18px)}
-  .follow-controls{display:grid;grid-template-columns:auto auto auto minmax(0,1fr);gap:8px}
   .check-field{min-height:28px;font-size:12px;gap:5px;white-space:nowrap}
-  #screen-status{font-size:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #screen-status{font-size:10px}
 }
+@media(max-width:650px){.media-source-note{display:none}}
 @media(max-width:480px){
   .top-panel{padding:8px 12px}.top-panel h1{font-size:18px}.title-row{gap:8px;margin-bottom:6px}.channel-bar{padding:9px}
-  .media-source-note{font-size:9px}
   .caption-inner{padding:12px}
   article{font-size:20px;padding:10px 16px}
-  .controls{padding-left:12px;padding-right:12px}
   .follow-controls{column-gap:6px}
   .playback-settings{gap:6px}.playback-row{min-height:48px;padding:5px 6px;column-gap:4px}.playback-copy strong{font-size:12px}.switch-track{width:38px;height:22px}.switch-track::after{width:18px;height:18px}.ios-toggle:checked+.switch-track::after{transform:translateX(16px)}
   #txt{font-size:13px;padding-left:8px;padding-right:8px}
@@ -126,7 +124,7 @@ body.chrome-hidden .media-panel{top:0}
 #broadcast-video{display:block;width:100%;height:100%;object-fit:contain;background:#000}
 #caption-scroller{top:calc(var(--header-height,170px) + var(--video-height,0px))}
 .media-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;flex:1;min-width:0}
-.search-toggle{display:grid;place-items:center;width:44px;height:44px;padding:10px}
+.search-toggle{display:grid;place-items:center;flex:none;width:44px;height:44px;padding:10px}
 .search-toggle svg{width:20px;height:20px}
 .search-panel{display:flex;align-items:center;gap:8px;min-width:0}
 .search-panel input{min-width:0;flex:1;width:100%;min-height:44px;font-size:16px}
@@ -161,9 +159,8 @@ body.media-expanded .top-panel,body.media-expanded>.controls{visibility:hidden}
  .fullscreen-controls{gap:5px!important}.fullscreen-controls button,.fullscreen-controls select{padding:6px;font-size:13px}
 }
 @media(max-height:500px){
- .title-row,.channel-bar #channel-refresh-status{display:none}
+ .channel-bar #channel-refresh-status{display:none}
  .top-panel{padding:5px 12px}.channel-bar{padding:5px 8px}
- .controls{padding-top:6px;padding-bottom:max(6px,env(safe-area-inset-bottom))}.controls-inner{gap:6px}
  .video-stage{height:26dvh;min-height:70px}
  .media-shell.caption-layout-split .fullscreen-captions{flex-basis:28%;margin-bottom:60px}
 }
@@ -175,7 +172,7 @@ body.media-expanded .top-panel,body.media-expanded>.controls{visibility:hidden}
 }
 </style>
 <style>
-.view-nav{display:flex;gap:4px;width:max-content;max-width:100%;padding:4px;margin:0 0 8px;background:var(--surface-bg);border:1px solid var(--border);border-radius:12px}
+.view-nav{display:flex;flex-wrap:wrap;gap:4px;max-width:100%;padding:2px;background:var(--surface-bg);border:1px solid var(--border);border-radius:12px}
 .view-nav button{min-height:44px;padding:4px 18px;border-color:transparent;background:transparent;font-size:14px;font-weight:700}
 .view-nav button[aria-pressed=true]{background:var(--pressed-bg);border-color:var(--accent);color:var(--pressed-text)}
 .archive-bar{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:5px 12px;align-items:end;padding:10px 12px;background:var(--surface-bg);border:1px solid var(--border);border-radius:12px}
@@ -191,11 +188,9 @@ body.media-expanded .top-panel,body.media-expanded>.controls{visibility:hidden}
 #rows mark{background:#f3d36a;color:#221b08;text-decoration:underline;text-decoration-color:#705719;border-radius:2px}
 #rows .search-active{box-shadow:inset 3px 0 var(--accent);background:var(--field-bg)}
 #rows .search-result{cursor:pointer}
-body.archive-view .toolbar-settings{display:flex;justify-content:flex-end}
-body.archive-view .follow-controls{display:flex;flex-wrap:wrap}
 body.archive-view #count{font-size:15px;color:var(--text)}
 #playback-agenda{margin:4px 0 0;color:var(--muted);font-size:14px;overflow-wrap:anywhere}
-@media(max-width:480px){.view-nav button{padding-inline:15px}.archive-bar{gap:4px 7px;padding:8px}.archive-filters{column-gap:7px}.archive-bar select{padding-inline:7px}.archive-bar button{padding-inline:8px}}
+@media(max-width:480px){.view-nav button{padding-inline:9px}.archive-bar{gap:4px 7px;padding:8px}.archive-filters{column-gap:7px}.archive-bar select{padding-inline:7px}.archive-bar button{padding-inline:8px}}
 </style>
 </head>
 <body>
@@ -203,12 +198,12 @@ body.archive-view #count{font-size:15px;color:var(--text)}
 <div class="top-inner">
   <div class="title-row">
     <h1>국회 생중계 자막</h1>
+    <nav class="view-nav" aria-label="자막 보기">
+      <button id="onair-view" type="button" aria-pressed="true" aria-controls="onair-controls">On Air</button>
+      <button id="playback-view" type="button" aria-pressed="false" aria-controls="playback-controls">Playback</button>
+    </nav>
     <small class="media-source-note" title="영상·음성은 국회 인터넷의사중계시스템에서 직접 재생하며, 이 서버에는 저장하지 않습니다."><span>국회 인터넷의사중계시스템</span><span>영상·음성 직접 재생 · 서버 미저장</span></small>
   </div>
-  <nav class="view-nav" aria-label="자막 보기">
-    <button id="onair-view" type="button" aria-pressed="true" aria-controls="onair-controls">On Air</button>
-    <button id="playback-view" type="button" aria-pressed="false" aria-controls="playback-controls">Playback</button>
-  </nav>
   <section id="onair-controls" class="channel-bar" aria-label="위원회 채널 선택">
     <label><select id="channel" aria-label="위원회 채널"></select></label>
     <button id="refresh-channels" aria-label="채널 새로고침" title="채널 새로고침"><span class="refresh-icon" aria-hidden="true">↻</span></button>
@@ -271,8 +266,7 @@ body.archive-view #count{font-size:15px;color:var(--text)}
 <audio id="broadcast-audio" preload="none"></audio>
 <aside class="controls" aria-label="자막 도구">
 <div class="controls-inner">
-  <div id="live-toolbar" class="toolbar-top">
-    <div class="playback-settings" aria-label="재생 설정">
+  <div id="live-toolbar" class="playback-settings" aria-label="재생 설정">
       <label class="playback-row">
         <span class="playback-copy"><strong>자막</strong><small id="status" role="status" aria-live="polite">저장된 자막 불러오는 중</small></span>
         <span class="switch-control"><input id="connect" class="ios-toggle" type="checkbox" switch role="switch" checked aria-label="자막 재생"><span class="switch-track" aria-hidden="true"></span></span>
@@ -285,7 +279,6 @@ body.archive-view #count{font-size:15px;color:var(--text)}
         <span class="playback-copy"><strong>영상</strong><small id="media-status" role="status" aria-live="polite">영상 대기</small></span>
         <span class="switch-control"><input id="video-toggle" class="ios-toggle" type="checkbox" switch role="switch" aria-label="영상 재생" disabled><span class="switch-track" aria-hidden="true"></span></span>
       </label>
-    </div>
   </div>
   <div id="video-options" class="media-actions" aria-label="영상 재생 도구" hidden>
       <label class="quality-field"><select id="video-quality" aria-label="영상 화질" disabled><option value="auto">자동</option></select></label>
@@ -293,10 +286,18 @@ body.archive-view #count{font-size:15px;color:var(--text)}
       <button id="pip-toggle" aria-pressed="false" disabled title="지원하는 브라우저에서 영상 재생 후 사용할 수 있습니다">PIP</button>
       <button id="fullscreen-toggle" aria-pressed="false" disabled>전체화면</button>
   </div>
-  <div id="toolbar-settings" class="toolbar-settings">
-    <label id="live-mode" class="control-field"><span class="sr-only">표시 방식</span><select id="mode"><option value="clean">실시간 · 문장별 최신본</option><option value="final">완성된 자막만</option><option value="raw">수신 메시지 전체</option></select></label>
-    <button id="txt">TXT 다운로드</button>
-    <button id="search-toggle" class="search-toggle" aria-label="자막 검색" title="자막 검색" aria-expanded="false" aria-controls="search-panel"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4.5 4.5"/></svg></button>
+  <div class="utility-row">
+    <div class="follow-controls">
+      <label id="live-follow" class="check-field"><input id="follow" type="checkbox" checked> 새 자막 따라가기</label>
+      <label class="check-field"><input id="keep-screen" type="checkbox" checked> 화면 켜두기</label>
+      <label class="check-field"><input id="dark-mode" type="checkbox" checked> 다크모드</label>
+      <span id="screen-status">화면 유지 확인 중</span>
+    </div>
+    <div id="toolbar-settings" class="toolbar-settings">
+      <label id="live-mode" class="control-field"><span class="sr-only">표시 방식</span><select id="mode"><option value="clean">실시간 · 문장별 최신본</option><option value="final">완성된 자막만</option><option value="raw">수신 메시지 전체</option></select></label>
+      <button id="txt">TXT 다운로드</button>
+      <button id="search-toggle" class="search-toggle" aria-label="자막 검색" title="자막 검색" aria-expanded="false" aria-controls="search-panel"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4.5 4.5"/></svg></button>
+    </div>
   </div>
   <div id="search-panel" class="search-panel" role="search" aria-label="자막 검색" hidden>
     <div class="search-field">
@@ -309,12 +310,6 @@ body.archive-view #count{font-size:15px;color:var(--text)}
       <button id="search-next" type="button" aria-label="다음 검색 결과">다음</button>
       <button id="search-context" type="button">문맥 보기</button>
     </div>
-  </div>
-  <div class="follow-controls">
-      <label id="live-follow" class="check-field"><input id="follow" type="checkbox" checked> 새 자막 따라가기</label>
-      <label class="check-field"><input id="keep-screen" type="checkbox" checked> 화면 켜두기</label>
-      <label class="check-field"><input id="dark-mode" type="checkbox" checked> 다크모드</label>
-      <span id="screen-status">화면 유지 확인 중</span>
   </div>
 </div>
 </aside>
