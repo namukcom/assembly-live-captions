@@ -12,7 +12,8 @@ test('ON AIR 채널은 wss를 먼저 연결해 버퍼링하고 /api/captions와 
     const classes = new Set(), handlers = new Map();
     let content = '';
     return { tag, value: '', checked: false, textWrites: 0, style: {}, children: [], attributes: {},
-      get textContent() { return content; }, set textContent(value) { content = value; this.textWrites++; },
+      get textContent() { return this.children.length ? this.children.map(child => child.textContent).join('') : content; },
+      set textContent(value) { content = value; this.children = []; this.textWrites++; },
       hidden: false, classList: { contains: name => classes.has(name), add: name => classes.add(name), remove: name => classes.delete(name),
         toggle(name, force) { if (force ?? !classes.has(name)) classes.add(name); else classes.delete(name); } },
       contains() { return false; },
@@ -21,7 +22,7 @@ test('ON AIR 채널은 wss를 먼저 연결해 버퍼링하고 /api/captions와 
         const items = child.tag === 'fragment' ? child.children : [child];
         this.children.push(...items); this.appendedChildren += items.length;
       } },
-      replaceChildren(...children) { this.replaceCalls++; this.children = []; this.append(...children); },
+      replaceChildren(...children) { this.replaceCalls++; content = ''; this.children = []; this.append(...children); },
       querySelector() { return this.children.filter(child => child.tag === 'article').at(-1) || null; },
       getBoundingClientRect() { return { bottom: 1700 - scroller.scrollTop }; },
       setAttribute(name, value) { this.attributes[name] = value; },
@@ -39,7 +40,7 @@ test('ON AIR 채널은 wss를 먼저 연결해 버퍼링하고 /api/captions와 
     body: { classList: { add(name) { bodyClasses.add(name); }, remove(name) { bodyClasses.delete(name); }, contains(name) { return bodyClasses.has(name); },
       toggle(name, force) { if (force ?? !bodyClasses.has(name)) bodyClasses.add(name); else bodyClasses.delete(name); } } },
     getElementById(id) { return nodes[id] ??= element(); }, createElement: element,
-    createDocumentFragment() { return element('fragment'); }, addEventListener(name, fn) {
+    createTextNode(textContent) { return { textContent }; }, createDocumentFragment() { return element('fragment'); }, addEventListener(name, fn) {
       const previous = documentHandlers.get(name);
       documentHandlers.set(name, (event = {}) => { previous?.(event); fn(event); });
     },
@@ -54,12 +55,15 @@ test('ON AIR 채널은 wss를 먼저 연결해 버퍼링하고 /api/captions와 
   document.getElementById('mode').value = 'clean';
   const saved = new Map([['assembly-caption-channel', '25']]);
   const compactScreen = { matches: false, addEventListener() {} };
+  let channelRefreshTick, releaseStaleChannelRefresh, delayedChannelRequest = '';
   const window = { innerHeight: 800, isSecureContext: false, addEventListener(name, fn) { windowHandlers.set(name, fn); }, scrollTo({ top }) { scroller.scrollTop = top; },
     matchMedia() { return compactScreen; },
     setTimeout(fn) { const id = nextTimer++; timers.set(id, fn); return id; }, clearTimeout(id) { timers.delete(id); },
+    setInterval(fn) { channelRefreshTick = fn; return 1; },
     localStorage: { getItem(key) { return saved.get(key) ?? null; }, setItem(key, value) { saved.set(key, value); } } };
   const source = 'wss://example.test', audioUrl = 'https://broadcast.test/live.m3u8';
   let noOnAir = false, missingCaptionSource = false, wsOpenedBeforeCaptions = false, bufferedSent = false, missedCorrection = false;
+  let failPlaybackDates = false, failedPlaybackCaptionChannel = '';
   const caption = (id, text) => ({ id, k: `${id * 100}:${id}`, text, final: false,
     at: `2026-10-14T08:00:0${id}Z` });
   const wsFrame = (segment, text, final = false, extra = {}) => ({
@@ -86,6 +90,10 @@ test('ON AIR 채널은 wss를 먼저 연결해 버퍼링하고 /api/captions와 
     async fetch(url) {
       requests.push(url);
       if (url === '/api/config') return { ok: true, json: async () => ({ today: '2026-10-14', channelRefreshMs: 30000 }) };
+      if (url === delayedChannelRequest) return new Promise(resolve => {
+        releaseStaleChannelRefresh = () => resolve({ ok: true, json: async () => ({ today: '2026-10-13',
+          channels: [{ id: '66', name: '지연된 채널 목록', statusText: '종료', onAir: false }] }) });
+      });
       if (url.startsWith('/api/channels')) return { ok: true, json: async () => ({ today: '2026-10-14', refreshedAt: '2026-10-14T08:00:00Z',
         channels: noOnAir ? [
           { id: '25', name: '법사위', subject: '국정감사 종료', statusText: '산회', onAir: false, audioUrl, pageUrl: 'https://assembly.test/live?25' },
@@ -95,8 +103,17 @@ test('ON AIR 채널은 wss를 먼저 연결해 버퍼링하고 /api/captions와 
         { id: '25', name: '법사위', subject: '국정감사', statusText: '감사계속', onAir: true,
           source: missingCaptionSource ? null : source, audioUrl, collector: { state: 'connected' } },
         { id: '33', name: '복지위', subject: '', statusText: '생중계 없음', onAir: false }] }) };
-      const after = new URL(url, 'http://test').searchParams.get('after');
-      const since = new URL(url, 'http://test').searchParams.get('since');
+      const { pathname, searchParams } = new URL(url, 'http://test');
+      const date = searchParams.get('date');
+      if (pathname === '/api/playback' && !date && failPlaybackDates) return { ok: false, status: 503 };
+      if (pathname === '/api/playback') return { ok: true, json: async () => date ? { day: date, channels: date === '2026-10-13'
+        ? [{ id: '77', name: '지난 위원회', count: 1 }, { id: '33', name: '복지위', count: 1 }]
+        : [{ id: '24', name: '운영위', count: 1 }] } : { dates: ['2026-10-13', '2026-10-12'] } };
+      if (pathname === '/api/captions' && searchParams.get('channel') === failedPlaybackCaptionChannel) return { ok: false, status: 503 };
+      if (date && date !== '2026-10-14') return { ok: true, json: async () => ({ day: date,
+        rows: [{ id: 95, text: '지난 날짜의 확정 자막', at: `${date}T08:00:00Z` }], cursor: 95, hasMore: false }) };
+      const after = searchParams.get('after');
+      const since = searchParams.get('since');
       if (since !== null) return { ok: true, json: async () => ({ day: '2026-10-14',
         rows: missedCorrection ? [{ ...caption(1, '재접속 중 받은 이전 문장 수정본'), final: true }] : [],
         cursor: missedCorrection ? 5 : 3, hasMore: false, next: missedCorrection ? 5 : Number(since) }) };
@@ -181,10 +198,23 @@ test('ON AIR 채널은 wss를 먼저 연결해 버퍼링하고 /api/captions와 
   assert.ok(requests.at(-1).includes('since=1'), '재개 시 첫 스냅샷의 변경 순번부터 수정본을 조회한다');
   missedCorrection = false;
   nodes.follow.checked = true;
-  nodes.date.value = '2026-10-13'; nodes.date.onchange(); await settle(); await settle(); flush();
+  nodes['playback-view'].onclick(); await settle(); await settle(); flush();
   assert.equal(streams[1].closed, true); assert.equal(nodes.connect.disabled, true);
-  assert.ok(requests.some(url => url.includes('date=2026-10-13')));
-  nodes.date.value = '2026-10-14'; nodes.date.onchange(); await settle(); await settle(); flush();
+  assert.equal(nodes['live-toolbar'].hidden, true);
+  assert.equal(nodes['playback-date'].value, '2026-10-13');
+  assert.deepEqual(nodes['playback-channel'].children.map(option => option.value), ['77', '33']);
+  assert.ok(requests.some(url => url.includes('/api/captions?channel=77&date=2026-10-13')));
+  assert.equal(nodes.rows.children[0].textContent, '지난 날짜의 확정 자막');
+  assert.equal(scroller.scrollTop, 0);
+  failedPlaybackCaptionChannel = '33';
+  nodes['playback-channel'].value = '33'; nodes['playback-channel'].onchange(); await settle(); flush();
+  assert.equal(nodes['playback-retry'].hidden, false);
+  nodes['playback-channel'].value = '77'; nodes['playback-channel'].onchange(); await settle(); flush();
+  assert.equal(nodes['playback-retry'].hidden, true, '실패한 기록에서 다른 채널로 바꾸면 재시도 버튼을 숨긴다');
+  nodes['playback-date'].value = '2026-10-12'; nodes['playback-date'].onchange(); await settle(); flush();
+  assert.deepEqual(nodes['playback-channel'].children.map(option => option.value), ['24']);
+  assert.ok(requests.some(url => url.includes('/api/captions?channel=24&date=2026-10-12')));
+  nodes['onair-view'].onclick(); await settle(); await settle(); flush();
   assert.equal(nodes.connect.disabled, false); assert.equal(streams.length, 3);
   nodes.mode.value = 'final'; nodes.mode.onchange(); flush(); assert.equal(nodes.rows.children[0].tag, 'p');
   nodes.mode.value = 'clean'; nodes.mode.onchange(); flush();
@@ -196,6 +226,10 @@ test('ON AIR 채널은 wss를 먼저 연결해 버퍼링하고 /api/captions와 
   nodes.search.value = '저장된 첫'; nodes.search.oninput(); flush();
   assert.equal(nodes.rows.children.length, 1);
   assert.equal(nodes.rows.children[0].textContent, '저장된 첫 문장');
+  assert.equal(nodes.rows.children[0].children[0].tag, 'mark');
+  nodes.rows.children[0].onclick(); flush();
+  assert.equal(nodes.rows.children.length, 2, '검색 결과를 열면 앞뒤 문장도 함께 표시한다');
+  assert.equal(nodes['search-context'].textContent, '검색 결과만 보기');
   nodes.search.onkeydown({ key: 'Escape', preventDefault() {} }); flush();
   assert.equal(nodes['search-panel'].hidden, true);
   assert.equal(nodes.search.value, '', '검색을 닫으면 숨겨진 검색 조건도 해제한다');
@@ -237,15 +271,20 @@ test('ON AIR 채널은 wss를 먼저 연결해 버퍼링하고 /api/captions와 
   assert.equal(nodes.connect.checked, true, '늦게 자막 주소가 확인되면 ON AIR 전환 시 요청한 수신을 시작한다');
   assert.equal(streams.length, streamsBeforeRestart + 2);
   nodes.connect.checked = false; nodes.connect.onchange();
-  nodes.date.value = '2026-10-13'; nodes.date.onchange(); await settle(); await settle(); flush();
+  failPlaybackDates = true;
+  nodes['playback-view'].onclick(); await settle(); await settle(); flush();
+  assert.equal(nodes['playback-retry'].hidden, false);
+  failPlaybackDates = false;
+  await nodes['playback-retry'].onclick(); await settle(); flush();
+  assert.equal(nodes['playback-date'].disabled, false, '날짜 목록 조회를 다시 시도하면 날짜 선택이 복구된다');
   noOnAir = true;
   await nodes['refresh-channels'].onclick(); await settle(); await settle(); flush();
   noOnAir = false;
   await nodes['refresh-channels'].onclick(); await settle(); await settle(); flush();
-  assert.equal(nodes.date.value, '2026-10-13', '방송이 재개되어도 읽고 있던 과거 날짜를 유지한다');
+  assert.equal(nodes['playback-date'].value, '2026-10-12', '방송이 재개되어도 읽고 있던 과거 날짜를 유지한다');
   assert.equal(nodes.connect.disabled, true);
   assert.equal(streams.length, streamsBeforeRestart + 2, '과거 기록을 보고 있을 때는 실시간 수신을 자동 시작하지 않는다');
-  nodes.date.value = '2026-10-14'; nodes.date.onchange(); await settle(); await settle(); flush();
+  nodes['onair-view'].onclick(); await settle(); await settle(); flush();
   nodes.connect.checked = true; nodes.connect.onchange(); await settle(); await settle(); flush();
   compactScreen.matches = true;
   documentHandlers.get('touchstart')();
@@ -263,7 +302,7 @@ test('ON AIR 채널은 wss를 먼저 연결해 버퍼링하고 /api/captions와 
   assert.equal(timers.size, 0, '키보드 채널 변경 후에도 선택창 포커스를 보호한다');
   document.activeElement = nodes['caption-scroller']; nodes.channel.emit('blur');
   assert.equal(timers.size, 1, '키보드 포커스가 선택창을 떠나면 자동 숨김을 다시 예약한다');
-  for (const id of ['date', 'mode']) {
+  for (const id of ['playback-view', 'mode']) {
     documentHandlers.get('touchstart')();
     document.activeElement = nodes[id]; nodes[id].emit('focus');
     assert.equal(timers.size, 1, `${id}: 터치 후 남은 포커스가 숨김을 막지 않는다`);
@@ -317,6 +356,11 @@ test('ON AIR 채널은 wss를 먼저 연결해 버퍼링하고 /api/captions와 
   assert.equal(nodes.rows.replaceCalls, searchReplacements, '검색 중 내용 수정도 해당 문장만 갱신한다');
   liveStream.emit('caption', { cursor: 32006, caption: largeCaption(20002, 1, '찾을 문장 새 항목') }); flush();
   assert.deepEqual(nodes.rows.children.map(row => row.textContent), ['찾을 문장 수정', '찾을 문장 새 항목']);
+  nodes['search-next'].onclick();
+  assert.equal(nodes['search-result-status'].textContent, '2 / 2개 결과');
+  assert.ok(nodes.rows.children[1].classList.contains('search-active'));
+  nodes.search.onkeydown({ key: 'Enter', shiftKey: true, preventDefault() {} });
+  assert.equal(nodes['search-result-status'].textContent, '1 / 2개 결과');
   assert.equal(nodes.rows.replaceCalls, searchReplacements, '검색에 해당하는 새 문장은 뒤에만 추가한다');
   liveStream.emit('caption', { cursor: 32007, caption: largeCaption(20000, 104, '검색에서 제외') }); flush();
   assert.deepEqual(nodes.rows.children.map(row => row.textContent), ['찾을 문장 새 항목'], '수정으로 검색에서 빠진 문장은 제거한다');
@@ -343,6 +387,24 @@ test('ON AIR 채널은 wss를 먼저 연결해 버퍼링하고 /api/captions와 
   assert.equal(nodes.rows.children[0].textContent, '늦은 원본');
   rawStream.emit('caption', { cursor: 71004, record: { ...caption(999, '   ', 2), at: '2026-10-14T08:00:00Z' } }); flush();
   assert.equal(nodes.rows.children[0], rawFirst, '빈 원본 메시지는 목록에서 제외한다');
+  delayedChannelRequest = '/api/channels';
+  channelRefreshTick(); await settle();
+  await nodes['refresh-channels'].onclick(); await settle();
+  const latestChannelStatus = nodes['channel-refresh-status'].textContent;
+  releaseStaleChannelRefresh(); await settle(); flush();
+  assert.equal(nodes.channel.value, '25', '늦게 도착한 자동 조회가 최신 수동 조회 결과를 덮어쓰지 않는다');
+  assert.equal(nodes['channel-refresh-status'].textContent, latestChannelStatus);
+
+  delayedChannelRequest = '/api/channels?refresh=1';
+  const delayedManual = nodes['refresh-channels'].onclick(); await settle();
+  assert.equal(nodes['refresh-channels'].disabled, true);
+  nodes['playback-view'].onclick(); await settle(); await settle();
+  nodes['onair-view'].onclick(); await settle(); await settle(); flush();
+  const returnedChannelStatus = nodes['channel-refresh-status'].textContent;
+  releaseStaleChannelRefresh(); await delayedManual; await settle(); flush();
+  assert.equal(nodes.channel.value, '25', 'On Air로 돌아올 때 이전 화면의 수동 조회 응답을 무시한다');
+  assert.equal(nodes['channel-refresh-status'].textContent, returnedChannelStatus);
+  assert.equal(nodes['refresh-channels'].disabled, false);
 });
 
 test('다크테마·고정 레이아웃과 iPhone 형태의 자막·오디오 스위치를 유지한다', async () => {
@@ -357,12 +419,12 @@ test('다크테마·고정 레이아웃과 iPhone 형태의 자막·오디오 �
   assert.ok(html.includes('id="channel"') && html.includes('id="refresh-channels"'));
   assert.match(html, /id="refresh-channels"[^>]+aria-label="채널 새로고침"[^>]*><span class="refresh-icon"[^>]*>↻<\/span>/);
   assert.ok(html.indexOf('id="channel"') < html.indexOf('class="controls"'));
-  assert.ok(html.includes('id="date"') && html.includes('class="switch-track"'));
+  assert.ok(html.includes('id="playback-date"') && html.includes('class="switch-track"'));
   assert.match(html, /<input id="connect" class="ios-toggle" type="checkbox" switch role="switch" checked/);
   assert.match(html, /<input id="audio-toggle" class="ios-toggle" type="checkbox" switch role="switch"/);
   assert.match(html, /<input id="video-toggle" class="ios-toggle" type="checkbox" switch role="switch"/);
   assert.match(html, /id="video-options"[^>]*hidden/);
-  assert.ok(html.match(/<section class="channel-bar"[\s\S]*?<\/section>/)[0].includes('id="date"'));
+  assert.match(html, /id="playback-controls"[^>]*hidden[\s\S]*?id="playback-date"[\s\S]*?id="playback-channel"/);
   const settings = html.match(/<div id="toolbar-settings"[\s\S]*?<\/div>/)[0];
   assert.ok(settings.includes('id="mode"') && settings.includes('id="txt"'));
   assert.match(html, /id="search-panel"[^>]*hidden/);

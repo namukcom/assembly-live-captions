@@ -158,11 +158,14 @@ if (location.hostname === ${JSON.stringify(gaHostname)}) {
     onFatal: () => { process.exitCode = 1; close(); },
   }) : null;
 
-  function selectedChannel(url, requireSource = true) {
+  function selectedChannel(url, requireSource = true, day = null) {
     if (!channelManager) return { id: 'default', source, audioUrl, name: broadcast?.committee || '방송', onAir: true };
     const id = url.searchParams.get('channel');
     if (!id) throw Object.assign(Error('채널을 선택하세요.'), { status: 400 });
-    const channel = channelManager.get(id);
+    let channel = channelManager.get(id);
+    if (!channel && day && store.playbackChannels(day).some(item => item.id === id)) {
+      channel = { id, source: null, historySources: store.sourcesForChannel(id) };
+    }
     if (!channel) throw Object.assign(Error('채널을 찾을 수 없습니다.'), { status: 404 });
     if (requireSource && !channel.source) throw Object.assign(Error('현재 재생할 수 없는 채널입니다.'), { status: 409 });
     return channel;
@@ -215,8 +218,20 @@ if (location.hostname === ${JSON.stringify(gaHostname)}) {
           { ...collector.state, cursor: store.cursor(), today: seoulDay() }); return;
       }
       if (url.pathname === '/api/dates') { json(response, 200, { dates: store.dates() }); return; }
+      if (url.pathname === '/api/playback') {
+        if (!url.searchParams.has('date')) {
+          json(response, 200, { dates: store.playbackDates(channelManager ? null : source) }); return;
+        }
+        const day = dayParam(url);
+        const channels = channelManager ? store.playbackChannels(day) : [];
+        if (!channelManager) {
+          const count = store.countForSource(day, source);
+          if (count) channels.push({ id: 'default', name: broadcast?.committee || '방송', count });
+        }
+        json(response, 200, { day, channels }); return;
+      }
       if (url.pathname === '/api/captions') {
-        const channel = selectedChannel(url, false), day = dayParam(url), mode = modeParam(url);
+        const day = dayParam(url), mode = modeParam(url), channel = selectedChannel(url, false, day);
         const since = integer(url.searchParams.get('since'), null);
         const limit = Math.max(1, integer(url.searchParams.get('limit'), 1000, 2000));
         const cursor = store.cursor();
@@ -260,7 +275,7 @@ if (location.hostname === ${JSON.stringify(gaHostname)}) {
         return;
       }
       if (url.pathname === '/api/export') {
-        const channel = selectedChannel(url, false), day = dayParam(url), mode = modeParam(url);
+        const day = dayParam(url), mode = modeParam(url), channel = selectedChannel(url, false, day);
         if ((url.searchParams.get('format') || 'txt') !== 'txt') {
           json(response, 400, { error: 'TXT 저장만 지원합니다.' }); return;
         }

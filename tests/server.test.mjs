@@ -124,6 +124,25 @@ test('오늘 방송이 없고 원본 주소가 없는 채널도 채널 ID로 과
   assert.equal(listCalls, 1, '연속 수동 새로고침 요청은 쿨다운 동안 한 번만 외부 목록을 호출한다');
 });
 
+test('Playback 목록은 실제 저장된 날짜와 채널을 제공하고 지난 채널 기록을 연다', async t => {
+  const { app, base } = await start(t, { liveListUrl: 'https://example.test/live-list' });
+  app.store.rememberChannelMeta({ channelId: '45', name: '행안위' });
+  app.store.ingest(raw(1, '오늘 방송 목록에 없는 채널의 기록'), source, at, '45');
+  app.store.ingest(raw(1, '다른 날짜의 기록'), source, '2026-10-13T08:00:00Z', '25');
+  app.store.rememberChannelSource('45', source);
+  app.store.ingest(raw(2, '이전 DB에서 이어받은 기록'), source, at);
+
+  const dates = await (await fetch(`${base}/api/playback`)).json();
+  assert.deepEqual(dates.dates, [day, '2026-10-13']);
+  const selection = await (await fetch(`${base}/api/playback?date=${day}`)).json();
+  assert.deepEqual(selection.channels, [{ id: '45', name: '행안위', count: 2 }]);
+  const history = await fetch(`${base}/api/captions?channel=45&date=${day}`);
+  assert.equal(history.status, 200);
+  assert.equal((await history.json()).rows.length, 2);
+  assert.equal((await fetch(`${base}/api/export?channel=45&date=${day}`)).status, 200);
+  assert.equal((await fetch(`${base}/api/events?channel=45&date=${day}`)).status, 404);
+});
+
 test('GA는 ID가 없으면 삽입하지 않고 설정한 운영 도메인에서만 실행한다', async t => {
   const disabled = await start(t);
   const enabled = await start(t, { gaMeasurementId: 'G-59FNBCPP6F', gaHostname: 'captions.example.test' });

@@ -79,9 +79,8 @@ article:first-child{padding-top:24px}article:last-child{padding-bottom:24px}
 .media-source-note{min-width:0;display:flex;justify-content:flex-end;gap:6px;font-size:11px;line-height:1.2;color:var(--muted);text-align:right}
 .media-source-note span{white-space:nowrap}
 .media-source-note span+span::before{content:'· ';}
-.channel-bar{display:grid;grid-template-columns:minmax(0,1fr) 155px 46px;gap:6px 12px;align-items:end;padding:12px;background:var(--surface-bg);border:1px solid var(--border);border-radius:12px}
+.channel-bar{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 12px;align-items:end;padding:12px;background:var(--surface-bg);border:1px solid var(--border);border-radius:12px}
 .channel-bar label{min-width:0;font-size:14px;font-weight:700}.channel-bar select{display:block;width:100%;min-height:46px;margin-top:0;font-size:16px}
-.channel-date input{display:block;width:100%;min-width:0;min-height:46px;margin-top:0;font-size:14px;padding:9px 6px}
 .channel-bar button{min-height:46px;white-space:nowrap}.channel-bar #refresh-channels{display:grid;place-items:center;width:46px;padding:0;font-size:25px;line-height:1}.channel-bar #refresh-channels:disabled .refresh-icon{animation:refresh-spin .8s linear infinite}.channel-bar #channel-refresh-status{grid-column:1/-1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 @keyframes refresh-spin{to{transform:rotate(360deg)}}
 #caption-scroller{position:fixed;z-index:1;left:0;right:0;top:var(--header-height,170px);bottom:var(--toolbar-height,230px);overflow-y:auto;overscroll-behavior:contain;scrollbar-gutter:stable;outline:none}
@@ -113,9 +112,8 @@ body.chrome-hidden #caption-scroller{top:var(--video-height,0px);bottom:0}
   .follow-controls{column-gap:6px}
   .playback-settings{gap:6px}.playback-row{min-height:48px;padding:5px 6px;column-gap:4px}.playback-copy strong{font-size:12px}.switch-track{width:38px;height:22px}.switch-track::after{width:18px;height:18px}.ios-toggle:checked+.switch-track::after{transform:translateX(16px)}
   #txt{font-size:13px;padding-left:8px;padding-right:8px}
-  .channel-bar{grid-template-columns:minmax(0,1fr) 124px 38px;gap:6px}
+  .channel-bar{gap:6px}
   .channel-bar #refresh-channels{width:38px}
-  .channel-date input{font-size:13px}
 }
 </style>
 <style>
@@ -176,6 +174,25 @@ body.media-expanded .top-panel,body.media-expanded>.controls{visibility:hidden}
  .media-shell.landscape-fallback .media-viewport{display:flex;flex-direction:column;position:absolute;top:50%;left:50%;width:100vh;height:100vw;width:100dvh;height:100dvw;transform:translate(-50%,-50%) rotate(90deg);background:#000}
 }
 </style>
+<style>
+.view-nav{display:flex;gap:4px;width:max-content;max-width:100%;padding:4px;margin:0 0 8px;background:var(--surface-bg);border:1px solid var(--border);border-radius:12px}
+.view-nav button{min-height:44px;padding:4px 18px;border-color:transparent;background:transparent;font-size:14px;font-weight:700}
+.view-nav button[aria-pressed=true]{background:var(--pressed-bg);border-color:var(--accent);color:var(--pressed-text)}
+.archive-bar{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr) auto;gap:5px 12px;align-items:end;padding:10px 12px;background:var(--surface-bg);border:1px solid var(--border);border-radius:12px}
+.archive-bar label{display:grid;gap:2px;min-width:0;color:var(--muted);font-size:12px}
+.archive-bar select{width:100%;min-height:44px;font-size:16px}
+.archive-bar button{min-height:44px}.archive-bar p{grid-column:1/-1;margin:0;color:var(--muted);font-size:12px;line-height:1.5}
+.search-panel .search-field{display:flex;gap:8px;width:100%}
+.search-panel{flex-wrap:wrap}#search-nav{width:100%;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+#search-nav button{min-height:36px;padding:4px 9px;font-size:13px}#search-result-status{color:var(--muted);font-size:13px;margin-right:auto}
+#rows mark{background:#f3d36a;color:#221b08;text-decoration:underline;text-decoration-color:#705719;border-radius:2px}
+#rows .search-active{box-shadow:inset 3px 0 var(--accent);background:var(--field-bg)}
+#rows .search-result{cursor:pointer}
+body.archive-view .toolbar-settings{display:flex;justify-content:flex-end}
+body.archive-view .follow-controls{display:flex;flex-wrap:wrap}
+body.archive-view #count{font-size:15px;color:var(--text)}
+@media(max-width:480px){.view-nav button{padding-inline:15px}.archive-bar{gap:4px 7px;padding:8px}.archive-bar select{padding-inline:7px}.archive-bar button{padding-inline:8px}}
+</style>
 </head>
 <body>
 <header class="top-panel">
@@ -184,11 +201,20 @@ body.media-expanded .top-panel,body.media-expanded>.controls{visibility:hidden}
     <h1>국회 생중계 자막</h1>
     <small class="media-source-note" title="영상·음성은 국회 인터넷의사중계시스템에서 직접 재생하며, 이 서버에는 저장하지 않습니다."><span>국회 인터넷의사중계시스템</span><span>영상·음성 직접 재생 · 서버 미저장</span></small>
   </div>
-  <section class="channel-bar" aria-label="위원회 채널 선택">
+  <nav class="view-nav" aria-label="자막 보기">
+    <button id="onair-view" type="button" aria-pressed="true" aria-controls="onair-controls">On Air</button>
+    <button id="playback-view" type="button" aria-pressed="false" aria-controls="playback-controls">Playback</button>
+  </nav>
+  <section id="onair-controls" class="channel-bar" aria-label="위원회 채널 선택">
     <label><select id="channel" aria-label="위원회 채널"></select></label>
-    <label class="channel-date"><input id="date" type="date" aria-label="기록 날짜"></label>
     <button id="refresh-channels" aria-label="채널 새로고침" title="채널 새로고침"><span class="refresh-icon" aria-hidden="true">↻</span></button>
     <span id="channel-refresh-status" class="note" role="status" aria-live="polite">채널 목록 확인 중</span>
+  </section>
+  <section id="playback-controls" class="archive-bar" aria-label="Playback 기록 선택" hidden>
+    <label>기록 날짜<select id="playback-date" disabled></select></label>
+    <label>위원회<select id="playback-channel" disabled></select></label>
+    <button id="playback-retry" type="button" hidden>다시 시도</button>
+    <p id="playback-status" role="status"></p>
   </section>
 </div>
 </header>
@@ -214,7 +240,7 @@ body.media-expanded .top-panel,body.media-expanded>.controls{visibility:hidden}
 <div class="caption-inner">
 <details id="source-settings" class="source-settings">
   <summary>연결 정보 및 이용 안내</summary>
-  <p class="note">서버가 ON AIR 위원회별 자막을 계속 수집합니다. 접속하면 선택한 채널과 날짜의 저장 기록을 먼저 불러오고, 오늘 날짜에서는 새 자막을 이어서 표시합니다. 자막 재생 스위치는 이 화면의 수신만 제어하며 서버 수집은 계속됩니다. 서버 수집을 시작하기 전 자막은 제공되지 않습니다.</p>
+  <p class="note">On Air에서는 오늘의 자막과 실시간 방송을 볼 수 있습니다. Playback에서는 날짜와 위원회를 골라 저장된 자막을 읽을 수 있습니다. 자막 재생 스위치는 화면의 수신만 제어합니다.</p>
   <p class="note">오디오와 영상은 이 브라우저가 국회 원본 방송에 직접 연결합니다. 서버는 영상·음성을 저장하거나 전달하지 않습니다. 자동 화질은 1080p 고화질로 시작해 연결 상태에 문제가 생기면 즉시 낮추며, 화질을 직접 선택할 수도 있습니다. 오디오의 백그라운드 재생과 PIP는 브라우저·기기에 따라 달라집니다.</p>
   <p class="note">전체화면에서는 실시간 자막을 겹치거나 분할해 볼 수 있습니다. 영상과 자막에는 시차가 있을 수 있으며, PIP 창에는 이 자막이 표시되지 않습니다. 전체화면을 지원하지 않는 환경에서는 화면을 채우는 확대 보기로 전환합니다.</p>
   <p class="note">방송 중인 위원회 목록은 국회 생중계 목록에서 주기적으로 갱신합니다. 채널을 고르면 해당 위원회의 자막과 오디오로 전환됩니다. 화면 켜두기는 HTTPS와 지원하는 브라우저에서 동작합니다.</p>
@@ -228,7 +254,7 @@ body.media-expanded .top-panel,body.media-expanded>.controls{visibility:hidden}
 <audio id="broadcast-audio" preload="none"></audio>
 <aside class="controls" aria-label="자막 도구">
 <div class="controls-inner">
-  <div class="toolbar-top">
+  <div id="live-toolbar" class="toolbar-top">
     <div class="playback-settings" aria-label="재생 설정">
       <label class="playback-row">
         <span class="playback-copy"><strong>자막</strong><small id="status" role="status" aria-live="polite">저장된 자막 불러오는 중</small></span>
@@ -251,17 +277,24 @@ body.media-expanded .top-panel,body.media-expanded>.controls{visibility:hidden}
       <button id="fullscreen-toggle" aria-pressed="false" disabled>전체화면</button>
   </div>
   <div id="toolbar-settings" class="toolbar-settings">
-    <label class="control-field"><span class="sr-only">표시 방식</span><select id="mode"><option value="clean">실시간 · 문장별 최신본</option><option value="final">완성된 자막만</option><option value="raw">수신 메시지 전체</option></select></label>
+    <label id="live-mode" class="control-field"><span class="sr-only">표시 방식</span><select id="mode"><option value="clean">실시간 · 문장별 최신본</option><option value="final">완성된 자막만</option><option value="raw">수신 메시지 전체</option></select></label>
     <button id="txt">TXT 다운로드</button>
     <button id="search-toggle" class="search-toggle" aria-label="자막 검색" title="자막 검색" aria-expanded="false" aria-controls="search-panel"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4.5 4.5"/></svg></button>
   </div>
   <div id="search-panel" class="search-panel" role="search" aria-label="자막 검색" hidden>
-    <label class="sr-only" for="search">자막 검색어</label>
-    <input id="search" type="search" placeholder="자막 검색" aria-label="자막 검색어">
-    <button id="search-close" aria-label="검색 닫기">닫기</button>
+    <div class="search-field">
+      <input id="search" type="search" placeholder="자막 검색" aria-label="자막 검색어">
+      <button id="search-close" aria-label="검색 닫기">닫기</button>
+    </div>
+    <div id="search-nav" hidden>
+      <span id="search-result-status" role="status"></span>
+      <button id="search-prev" type="button" aria-label="이전 검색 결과">이전</button>
+      <button id="search-next" type="button" aria-label="다음 검색 결과">다음</button>
+      <button id="search-context" type="button">문맥 보기</button>
+    </div>
   </div>
   <div class="follow-controls">
-      <label class="check-field"><input id="follow" type="checkbox" checked> 새 자막 따라가기</label>
+      <label id="live-follow" class="check-field"><input id="follow" type="checkbox" checked> 새 자막 따라가기</label>
       <label class="check-field"><input id="keep-screen" type="checkbox" checked> 화면 켜두기</label>
       <label class="check-field"><input id="dark-mode" type="checkbox" checked> 다크모드</label>
       <span id="screen-status">화면 유지 확인 중</span>

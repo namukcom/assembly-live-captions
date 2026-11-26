@@ -10,11 +10,15 @@ let articles = new Map(), rawArticles = new Map(), dirtyStructure = true;
 let orderedCaptions = null, finalCaptions = null, orderedRecords = null, renderedRows = null, renderedCount = 0, renderedSlot = null, latestArticle = null;
 const pendingCaptionUpdates = new Set(), pendingRecordUpdates = new Set(), layoutHeights = new Map();
 let channels = [], channelId = '', preferredChannelId = '', viewDay = '';
-let channelOptionsKey = '', refreshingChannels = null, refreshDeferred = false;
+let channelOptionsKey = '', refreshingChannels = null, channelRefreshRequest, refreshDeferred = false;
 let chromeTimer = null;
 let keyboardNavigation = false;
+let playbackMode = false, playbackRequest, playbackDay = '', playbackChannel = '', archiveChannels = [];
+let captionLoadError = false, searchContext = false, searchMatches = [], activeMatchId = null, activeMatchNode = null;
+const highlighted = new WeakMap();
 
-function selectedChannel() { return channels.find(channel => channel.id === channelId) ?? null; }
+function selectedChannel() { return (playbackMode ? archiveChannels : channels).find(channel => channel.id === channelId) ?? null; }
+function selectedDay() { return playbackMode ? playbackDay : config?.today || ''; }
 
 function keepChromeVisible() {
   if (chromeTimer !== null) window.clearTimeout?.(chromeTimer);
@@ -23,10 +27,10 @@ function keepChromeVisible() {
 }
 
 function canAutoHideChrome() {
-  return Boolean(wantsLive && !loading && selectedChannel() && config &&
-    $('date').value === config.today && collectorState === 'connected' && !$('source-settings').open &&
+  return Boolean(!playbackMode && wantsLive && !loading && selectedChannel() && config &&
+    collectorState === 'connected' && !$('source-settings').open &&
     $('search-panel').hidden && !(keyboardNavigation &&
-      ['channel', 'date', 'mode'].some(id => $(id) === document.activeElement)));
+      ['channel', 'mode', 'onair-view', 'playback-view'].some(id => $(id) === document.activeElement)));
 }
 
 function revealChrome() {
@@ -39,11 +43,9 @@ function revealChrome() {
 }
 
 function controlState(message) {
-  const liveDate = !config || !$('date').value || $('date').value === config.today;
-  const playable = canReceiveCaptions(selectedChannel());
-  const active = wantsLive && liveDate && playable;
-  $('connect').checked = active;
-  $('connect').disabled = !playable || !liveDate;
+  const playable = !playbackMode && canReceiveCaptions(selectedChannel());
+  $('connect').checked = wantsLive && playable;
+  $('connect').disabled = !playable;
   if (message) $('status').textContent = message;
 }
 
@@ -51,7 +53,7 @@ function updateStatus() {
   const channel = selectedChannel();
   if (!channel) { controlState(channels.length ? '채널 정보를 선택해 주세요.' : '오늘 중계 예정인 위원회가 없습니다.'); return; }
   if (loading) { controlState('저장된 자막 불러오는 중'); return; }
-  if (config && $('date').value !== config.today) { controlState(`${$('date').value} 저장 기록 보기`); return; }
+  if (playbackMode) return;
   if (!canReceiveCaptions(channel)) {
     controlState(`${channel.name} · ${channel.statusText || (channel.onAir ? '재생 주소 확인 중' : '현재 방송 중이 아님')} · 저장 기록 보기`); return;
   }
@@ -83,7 +85,7 @@ function followLatest() {
   if (followFrame !== null) return;
   followFrame = requestAnimationFrame(() => {
     followFrame = null;
-    if (!$('follow').checked || $('search').value.trim()) return;
+    if (playbackMode || !$('follow').checked || $('search').value.trim()) return;
     const latest = latestArticle;
     if (!latest) return;
     const scroller = $('caption-scroller');
@@ -104,22 +106,77 @@ function visibleRows() {
   return orderedRecords ??= [...records.values()].filter(row => row.text.trim()).sort((a, b) => a._time - b._time);
 }
 
+function renderCaptionText(article, text, pattern) {
+  const query = pattern?.source || '';
+  if (article.textContent === text && (highlighted.get(article) || '') === query) return;
+  highlighted.set(article, query);
+  if (!pattern || text.search(pattern) < 0) { article.textContent = text; return; }
+  const fragment = document.createDocumentFragment();
+  let end = 0;
+  for (const match of text.matchAll(pattern)) {
+    if (match.index > end) fragment.append(document.createTextNode(text.slice(end, match.index)));
+    const mark = document.createElement('mark'); mark.textContent = match[0]; fragment.append(mark);
+    end = match.index + match[0].length;
+  }
+  if (end < text.length) fragment.append(document.createTextNode(text.slice(end)));
+  article.replaceChildren(fragment);
+}
+
+function syncSearchResults(query = $('search').value.trim()) {
+  const index = searchMatches.findIndex(row => row.id === activeMatchId);
+  activeMatchId = searchMatches[Math.max(0, index)]?.id ?? null;
+  const nodes = $('mode').value === 'raw' ? rawArticles : articles;
+  const node = nodes.get(activeMatchId) || null;
+  if (activeMatchNode !== node) {
+    activeMatchNode?.classList.remove('search-active');
+    node?.classList.add('search-active');
+    activeMatchNode = node;
+  }
+  $('search-nav').hidden = !query;
+  const label = searchMatches.length ? `${Math.max(0, index) + 1} / ${searchMatches.length}개 결과` : '검색 결과 없음';
+  if ($('search-result-status').textContent !== label) $('search-result-status').textContent = label;
+  $('search-prev').disabled = $('search-next').disabled = searchMatches.length < 2;
+  $('search-context').disabled = !searchMatches.length;
+  const contextLabel = searchContext ? '검색 결과만 보기' : '문맥 보기';
+  if ($('search-context').textContent !== contextLabel) $('search-context').textContent = contextLabel;
+}
+
+function scrollToMatch() { activeMatchNode?.scrollIntoView?.({ block: 'center', inline: 'nearest' }); }
+
+function moveSearchMatch(step) {
+  if (!searchMatches.length) return;
+  const index = searchMatches.findIndex(row => row.id === activeMatchId);
+  activeMatchId = searchMatches[(index + step + searchMatches.length) % searchMatches.length].id;
+  syncSearchResults(); scrollToMatch();
+}
+
+function toggleSearchContext(id = activeMatchId) {
+  if (id === null) return;
+  activeMatchId = id;
+  searchContext = !searchContext;
+  dirtyStructure = true;
+  render(); scrollToMatch();
+}
+
 function render() {
   if (renderFrame !== null) { if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(renderFrame); renderFrame = null; }
-  const query = $('search').value.trim().toLowerCase();
+  const query = $('search').value.trim();
+  const pattern = query ? new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'giu') : null;
   const sourceRows = visibleRows();
-  const rows = query ? sourceRows.filter(row => (row._search ??= row.text.toLowerCase()).includes(query)) : sourceRows;
+  searchMatches = pattern ? sourceRows.filter(row => row.text.search(pattern) !== -1) : [];
+  const filtered = pattern && !searchContext;
+  const rows = filtered ? searchMatches : sourceRows;
   const samePrefix = rows === renderedRows || (query && rows.length >= renderedCount &&
     rows.every((row, index) => index >= renderedCount || row === renderedRows?.[index]));
   const rebuild = dirtyStructure || !samePrefix || rows.length < renderedCount;
   for (const [pending, nodes, data] of [[pendingCaptionUpdates, articles, captions], [pendingRecordUpdates, rawArticles, records]]) {
     for (const id of pending) {
       const article = nodes.get(id), row = data.get(id);
-      if (article && row && article.textContent !== row.text) article.textContent = row.text;
+      if (article && row) renderCaptionText(article, row.text, pattern);
     }
     pending.clear();
   }
-  const matchCount = query ? rows.length : captions.size;
+  const matchCount = searchMatches.length;
   if (rebuild || rows.length > renderedCount) {
     const fragment = document.createDocumentFragment();
     let prevSlot = rebuild ? null : renderedSlot;
@@ -127,7 +184,7 @@ function render() {
     const nodes = $('mode').value === 'raw' ? rawArticles : articles;
     for (let index = rebuild ? 0 : renderedCount; index < rows.length; index++) {
       const row = rows[index];
-      const slot = query ? null : (row._slot ??= seoulSlot(row.at));
+      const slot = filtered ? null : (row._slot ??= seoulSlot(row.at));
       if (slot && prevSlot && slot !== prevSlot) {
         const divider = document.createElement('p');
         divider.className = 'time-divider';
@@ -140,14 +197,17 @@ function render() {
         article = document.createElement('article');
         nodes.set(row.id, article);
       }
-      if (article.textContent !== row.text) article.textContent = row.text;
+      renderCaptionText(article, row.text, pattern);
+      article.classList.toggle('search-result', Boolean(filtered));
+      article.onclick = filtered ? () => toggleSearchContext(row.id) : null;
       fragment.append(article);
       latestArticle = article;
     }
     if (!rows.length) {
       const paragraph = document.createElement('p'); paragraph.className = 'note'; paragraph.style.padding = '20px';
-      paragraph.textContent = loading ? '저장된 자막을 불러오고 있습니다.' : query ? '검색 결과가 없습니다.' :
-        !selectedChannel() ? '오늘 표시할 위원회가 없습니다.' :
+      paragraph.textContent = loading ? '저장된 자막을 불러오고 있습니다.' : captionLoadError ? '이 기록의 자막을 불러오지 못했습니다.' :
+        query ? '검색 결과가 없습니다.' :
+        !selectedChannel() ? (playbackMode ? '날짜와 위원회를 선택해 저장 자막을 볼 수 있습니다.' : '오늘 표시할 위원회가 없습니다.') :
         $('mode').value === 'final' ? '완성된 자막이 아직 없습니다.' : '이 채널에 저장된 자막이 아직 없습니다.';
       fragment.append(paragraph);
     }
@@ -157,11 +217,13 @@ function render() {
     dirtyStructure = !rows.length;
   }
   const channel = selectedChannel();
-  const day = viewDay || $('date').value;
-  const count = channel ? `${day} · ${channel.name} · ${captions.size}개 자막${query ? ` · 검색 ${matchCount}개` : ''}` : 'ON AIR 채널 없음';
+  const day = viewDay || selectedDay();
+  const count = channel ? `${day} · ${channel.name} · ${captions.size}개 자막${query ? ` · 검색 ${matchCount}개` : ''}` :
+    playbackMode ? '' : 'ON AIR 채널 없음';
   if ($('count').textContent !== count) $('count').textContent = count;
+  syncSearchResults(query);
   mediaController?.setCaptions(sourceRows, {
-    live: Boolean(config && $('date').value === config.today && day === config.today),
+    live: Boolean(!playbackMode && config && day === config.today),
   });
   followLatest();
 }
@@ -183,7 +245,7 @@ function applyCaption(row) {
   if (row.k) segmentIds.set(row.k, row.id);
   const old = captions.get(row.id);
   if (!old || old.revision === undefined || row.revision === undefined || old.revision <= row.revision) {
-    row._time = old?._time ?? Date.parse(row.at); row._search = row.text.toLowerCase();
+    row._time = old?._time ?? Date.parse(row.at);
     if (old) {
       const membershipChanged = (old.final !== false) !== (row.final !== false);
       Object.assign(old, row);
@@ -207,7 +269,7 @@ function applyRecord(row) {
   if (row.id >= nextRecordId) nextRecordId = row.id + 1;
   const old = records.get(row.id);
   if (!old && !row.text.trim()) return;
-  row._time = Date.parse(row.at); row._search = row.text.toLowerCase(); row._slot = seoulSlot(row.at);
+  row._time = Date.parse(row.at); row._slot = seoulSlot(row.at);
   if (old) {
     const membershipChanged = Boolean(old.text.trim()) !== Boolean(row.text.trim());
     const timeChanged = old._time !== row._time;
@@ -266,7 +328,7 @@ function closeStream() {
 
 function openStream(token, buffered) {
   const channel = selectedChannel();
-  if (!wantsLive || token !== generation || !channelId || !canReceiveCaptions(channel) || $('date').value !== config.today) return;
+  if (playbackMode || !wantsLive || token !== generation || !channelId || !canReceiveCaptions(channel)) return;
   bufferingLive = Boolean(buffered);
   const current = new WebSocket(channel.source, 'echo-protocol');
   stream = current;
@@ -310,7 +372,7 @@ async function fetchCaptionPages(mode, token, since = null) {
   const cursorParam = changes ? 'since' : 'after';
   let position = since ?? 0;
   while (true) {
-    const page = await getJson(`/api/captions?channel=${encodeURIComponent(channelId)}&date=${encodeURIComponent($('date').value)}&mode=${mode}&${cursorParam}=${position}&limit=1000`, { signal: loadAbort.signal });
+    const page = await getJson(`/api/captions?channel=${encodeURIComponent(channelId)}&date=${encodeURIComponent(selectedDay())}&mode=${mode}&${cursorParam}=${position}&limit=1000`, { signal: loadAbort.signal });
     if (token !== generation) return false;
     if (!changes && position === 0) {
       viewDay = page.day;
@@ -325,7 +387,8 @@ async function fetchCaptionPages(mode, token, since = null) {
 }
 
 async function resumeView() {
-  if (!channelId || loading || !viewDay || viewDay !== $('date').value) return loadView();
+  if (playbackMode) return;
+  if (!channelId || loading || !viewDay || viewDay !== selectedDay()) return loadView();
   const token = ++generation;
   closeStream(); loadAbort?.abort(); loadAbort = new AbortController();
   const buffered = [];
@@ -352,10 +415,13 @@ async function loadView() {
   keepChromeVisible();
   const token = ++generation;
   closeStream(); loadAbort?.abort(); loadAbort = new AbortController();
+  captionLoadError = false; viewDay = '';
+  if (playbackMode) $('playback-retry').hidden = true;
   captions = new Map(); records = new Map(); segmentIds = new Map(); lastServerCursor = 0; nextLiveId = 1; nextRecordId = 1;
   articles = new Map(); rawArticles = new Map(); dirtyStructure = true;
   orderedCaptions = finalCaptions = orderedRecords = renderedRows = null; renderedCount = 0; renderedSlot = null; latestArticle = null;
   pendingCaptionUpdates.clear(); pendingRecordUpdates.clear();
+  $('txt').disabled = !channelId;
   if (!channelId) { loading = false; updateStatus(); render(); return; }
   loading = true; updateStatus(); render();
   const buffered = [];
@@ -371,7 +437,9 @@ async function loadView() {
   } catch (error) {
     if (token !== generation || error.name === 'AbortError') return;
     closeStream();
-    loading = false; controlState('채널 자막을 불러오지 못했습니다.'); render();
+    loading = false; captionLoadError = true;
+    if (playbackMode) $('playback-retry').hidden = false;
+    controlState('채널 자막을 불러오지 못했습니다.'); render();
   }
 }
 
@@ -419,16 +487,97 @@ function activateChannel(id) {
   loadView();
 }
 
-async function refreshChannels(manual = false) {
-  if (!manual && refreshingChannels) return refreshingChannels;
-  if (manual) $('refresh-channels').disabled = true;
+function setOptions(select, options, selected) {
+  const fragment = document.createDocumentFragment();
+  for (const [value, label] of options) {
+    const option = document.createElement('option'); option.value = value; option.textContent = label;
+    fragment.append(option);
+  }
+  select.replaceChildren(fragment);
+  select.value = selected;
+  select.disabled = options.length === 0;
+}
+
+function selectPlaybackChannel(id) {
+  playbackChannel = channelId = id;
+  $('playback-channel').value = id;
+  $('caption-scroller').scrollTo({ top: 0, behavior: 'auto' });
+  loadView();
+}
+
+async function loadPlayback(date = '') {
+  playbackRequest?.abort();
+  const request = playbackRequest = new AbortController();
+  const status = $('playback-status');
+  const dateSelect = $('playback-date'), channelSelect = $('playback-channel');
+  status.textContent = '저장 기록 목록 불러오는 중';
+  if (!date) setOptions(dateSelect, [], '');
+  setOptions(channelSelect, [], '');
+  archiveChannels = []; channelId = '';
+  loadView();
+  try {
+    if (!date) {
+      const { dates } = await getJson('/api/playback', { signal: request.signal });
+      if (request.signal.aborted) return;
+      date = dates.includes(playbackDay) ? playbackDay : dates[0] || '';
+      setOptions(dateSelect, dates.map(day => [day, day]), date);
+    }
+    if (!date) { status.textContent = '저장된 자막 기록이 없습니다.'; return; }
+    const response = await getJson(`/api/playback?date=${encodeURIComponent(date)}`, { signal: request.signal });
+    if (request.signal.aborted) return;
+    playbackDay = response.day;
+    archiveChannels = response.channels;
+    const id = archiveChannels.find(channel => channel.id === playbackChannel)?.id || archiveChannels[0]?.id || '';
+    setOptions(channelSelect, archiveChannels.map(({ id, name, count }) => [id, `${name} · ${count.toLocaleString('ko-KR')}개`]), id);
+    status.textContent = archiveChannels.length ? `${archiveChannels.length}개 위원회 기록` : '이 날짜에 저장된 자막이 없습니다.';
+    selectPlaybackChannel(id);
+  } catch {
+    if (request.signal.aborted) return;
+    status.textContent = '저장 기록 목록을 불러오지 못했습니다.';
+    $('playback-retry').hidden = false;
+  }
+}
+
+function switchView(archive) {
+  if (!config || playbackMode === archive) return;
+  playbackMode = archive;
+  keepChromeVisible();
+  document.body.classList.toggle('archive-view', archive);
+  $('onair-view').setAttribute('aria-pressed', String(!archive));
+  $('playback-view').setAttribute('aria-pressed', String(archive));
+  $('onair-controls').hidden = archive;
+  $('playback-controls').hidden = !archive;
+  for (const id of ['live-toolbar', 'live-mode', 'live-follow', 'source-settings']) $(id).hidden = archive;
+  resetSearch();
+  if (archive) {
+    mediaController?.stop(); mediaController?.setSource(null);
+    $('mode').value = previousMode = 'clean';
+    loadPlayback();
+  } else {
+    playbackRequest?.abort();
+    const id = channels.find(channel => channel.id === preferredChannelId)?.id || channels.find(isLiveChannel)?.id || channels[0]?.id || '';
+    activateChannel(id);
+    refreshChannels(false, true);
+  }
+  syncLayout();
+}
+
+async function refreshChannels(manual = false, restart = false) {
+  if (!manual && !restart && refreshingChannels) return refreshingChannels;
+  channelRefreshRequest?.abort();
+  const request = channelRefreshRequest = new AbortController();
+  $('refresh-channels').disabled = manual;
   const task = (async () => {
     try {
-      const data = await getJson(manual ? '/api/channels?refresh=1' : '/api/channels');
+      const data = await getJson(manual ? '/api/channels?refresh=1' : '/api/channels', { signal: request.signal });
+      if (request.signal.aborted) return;
       const wasOnAir = isLiveChannel(selectedChannel());
       const previousCaptionReady = canReceiveCaptions(selectedChannel());
+      const dayChanged = Boolean(data.today && data.today !== config.today);
+      if (dayChanged) config.today = data.today;
       channels = data.channels.toSorted((left, right) =>
         Number(left.statusText?.trim() === '생중계 없음') - Number(right.statusText?.trim() === '생중계 없음'));
+      if (playbackMode) return;
       const playable = channels.filter(isLiveChannel);
       const wantedId = channelId || preferredChannelId;
       const nextId = channels.find(channel => channel.id === wantedId)?.id || playable[0]?.id || channels[0]?.id || '';
@@ -443,17 +592,12 @@ async function refreshChannels(manual = false) {
         $('audio-url').value = nextAudio;
         mediaController?.setSource(channel);
         collectorState = channel.collector?.state || collectorState; updateStatus();
-        let reload = previousCaptionReady !== canReceiveCaptions(channel);
-        if (data.today && data.today !== config.today) {
-          const followedToday = !$('date').value || $('date').value === config.today;
-          config.today = data.today; $('date').max = data.today;
-          if (followedToday) { $('date').value = data.today; reload = true; }
-        }
-        if (!wasOnAir && isLiveChannel(channel) && $('date').value === config.today) {
+        let reload = dayChanged || previousCaptionReady !== canReceiveCaptions(channel);
+        if (!wasOnAir && isLiveChannel(channel)) {
           wantsLive = true; reload = true;
         }
         if (reload) {
-          if (wantsLive && viewDay === $('date').value) resumeView();
+          if (wantsLive && viewDay === selectedDay()) resumeView();
           else loadView();
         }
       }
@@ -463,10 +607,13 @@ async function refreshChannels(manual = false) {
       $('channel-refresh-status').textContent = data.lastError ? `목록 갱신 실패 · ${data.lastError}` :
         onAirCount ? `채널 목록 ${refreshed} 갱신 · ON AIR ${onAirCount}개` : `현재 ON AIR 없음 · 오늘 편성 채널 ${scheduledCount}개 · ${refreshed} 갱신`;
     } catch {
-      $('channel-refresh-status').textContent = '채널 목록 갱신 실패 · 다시 시도하세요.';
+      if (!request.signal.aborted) $('channel-refresh-status').textContent = '채널 목록 갱신 실패 · 다시 시도하세요.';
     } finally {
-      if (refreshingChannels === task) refreshingChannels = null;
-      if (manual) $('refresh-channels').disabled = false;
+      if (refreshingChannels === task) {
+        refreshingChannels = null;
+        channelRefreshRequest = null;
+        $('refresh-channels').disabled = false;
+      }
     }
   })();
   refreshingChannels = task;
@@ -476,7 +623,6 @@ async function refreshChannels(manual = false) {
 async function start() {
   try {
     config = await getJson('/api/config');
-    $('date').value = config.today; $('date').max = config.today;
     try { preferredChannelId = window.localStorage?.getItem(channelStorageKey) || ''; } catch {}
     mediaController = initMedia($, { onLayout: syncLayout });
     await refreshChannels();
@@ -495,10 +641,19 @@ $('connect').onchange = () => {
 };
 $('channel').onchange = () => activateChannel($('channel').value);
 $('refresh-channels').onclick = () => refreshChannels(true);
-function closeSearch() {
+$('onair-view').onclick = () => switchView(false);
+$('playback-view').onclick = () => switchView(true);
+$('playback-date').onchange = () => loadPlayback($('playback-date').value);
+$('playback-channel').onchange = () => selectPlaybackChannel($('playback-channel').value);
+$('playback-retry').onclick = () => loadPlayback($('playback-date').value);
+function resetSearch() {
   $('search-panel').hidden = true;
   $('search-toggle').setAttribute('aria-expanded', 'false');
-  $('search').value = ''; dirtyStructure = true; scheduleRender();
+  $('search').value = ''; searchContext = false; activeMatchId = null;
+  dirtyStructure = true; scheduleRender();
+}
+function closeSearch() {
+  resetSearch();
   $('search-toggle').focus(); syncLayout(); revealChrome();
 }
 $('search-toggle').onclick = () => {
@@ -509,29 +664,32 @@ $('search-toggle').onclick = () => {
 };
 $('search-close').onclick = closeSearch;
 $('search').onkeydown = event => {
+  if (event.key === 'Enter' && !event.isComposing) {
+    event.preventDefault(); moveSearchMatch(event.shiftKey ? -1 : 1); return;
+  }
   if (event.key === 'Escape') { event.preventDefault(); closeSearch(); }
 };
-for (const id of ['channel', 'date', 'mode']) {
+for (const id of ['channel', 'mode', 'onair-view', 'playback-view']) {
   $(id).addEventListener('focus', revealChrome);
   $(id).addEventListener('blur', revealChrome);
 }
-$('date').onchange = () => {
-  if (!$('date').value) $('date').value = config.today;
-  loadView();
-};
 let previousMode = $('mode').value;
 $('mode').onchange = () => {
   const rawChanged = previousMode === 'raw' || $('mode').value === 'raw'; previousMode = $('mode').value;
   dirtyStructure = true;
   if (rawChanged) loadView(); else render();
 };
-$('search').oninput = () => { dirtyStructure = true; scheduleRender(); };
+$('search').oninput = () => { searchContext = false; activeMatchId = null; dirtyStructure = true; scheduleRender(); };
+$('search-prev').onclick = () => moveSearchMatch(-1);
+$('search-next').onclick = () => moveSearchMatch(1);
+$('search-context').onclick = () => toggleSearchContext();
 $('follow').onchange = followLatest;
 function exportCaptions() {
   if (!channelId) return;
   const link = document.createElement('a');
-  link.href = `/api/export?channel=${encodeURIComponent(channelId)}&date=${encodeURIComponent($('date').value)}&mode=${$('mode').value}`;
-  link.download = `captions-${channelId}-${$('date').value}.txt`; link.click();
+  const day = selectedDay();
+  link.href = `/api/export?channel=${encodeURIComponent(channelId)}&date=${encodeURIComponent(day)}&mode=${$('mode').value}`;
+  link.download = `captions-${channelId}-${day}.txt`; link.click();
 }
 $('txt').onclick = exportCaptions;
 
