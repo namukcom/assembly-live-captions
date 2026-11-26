@@ -168,6 +168,71 @@ test('단일 채널 Playback도 안건 목록을 반환한다', async t => {
   assert.deepEqual(dates.dates, [{ day, subjects: [] }]);
 });
 
+test('Playback은 3시간 미만의 자정 이후 자막을 회의 시작일에만 표시한다', async t => {
+  const { app, base } = await start(t, { liveListUrl: 'https://example.test/live-list' });
+  const meetingDay = '2026-10-20', nextDay = '2026-10-21';
+  const save = (id, date, time, text, segment = 1) =>
+    app.store.ingest(raw(segment, text), source, `${date}T${time}+09:00`, id);
+  app.store.rememberChannelSource('45', source);
+  save('45', meetingDay, '23:50:00', '전날');
+  save('', nextDay, '02:49:59.999', '자정 이후');
+  save('45', nextDay, '05:40:00', '계속', 2);
+  save('45', nextDay, '08:40:00', '정확히 3시간 뒤', 3);
+  save('58', meetingDay, '22:30:00', '간격 확인 전');
+  save('58', nextDay, '01:30:00', '간격 확인 후');
+  save('25', meetingDay, '23:55:00', '이전 안건');
+  save('25', nextDay, '00:10:00', '이전 안건 연장');
+  save('25', nextDay, '00:40:00', '새 안건', 2);
+  app.store.rememberChannelMeta({ channelId: '25', scheduleCode: 'old', subject: '이전 안건',
+    scheduled: true, at: `${meetingDay}T22:00:00+09:00` });
+  app.store.rememberChannelMeta({ channelId: '25', scheduleCode: 'old', subject: '이전 안건',
+    scheduled: true, at: `${nextDay}T00:00:00+09:00` });
+  app.store.rememberChannelMeta({ channelId: '25', scheduleCode: 'new', subject: '새 안건',
+    scheduled: true, at: `${nextDay}T00:30:00+09:00` });
+  save('65', meetingDay, '23:50:00', '이어지는 회의');
+  save('65', nextDay, '00:10:00', '이어지는 자막');
+
+  const get = async path => {
+    const response = await fetch(base + path);
+    assert.equal(response.status, 200);
+    return response.json();
+  };
+  const counts = async day => Object.fromEntries((await get('/api/playback?date='+day)).channels.map(c => [c.id, c.count]));
+  assert.deepEqual(await counts(meetingDay), { 25: 2, 45: 3, 58: 1, 65: 2 });
+  assert.deepEqual(await counts(nextDay), { 25: 1, 45: 1, 58: 1 });
+  assert.deepEqual((await get('/api/playback?channel=25')).dates, [
+    { day: nextDay, subjects: ['새 안건'] }, { day: meetingDay, subjects: ['이전 안건'] },
+  ]);
+  assert.deepEqual((await get('/api/playback?channel=65')).dates, [{ day: meetingDay, subjects: [] }]);
+  const path = '/api/captions?channel=45&date='+meetingDay+'&playback=1&limit=2';
+  const first = await get(path);
+  const second = await get(path+'&after='+first.next);
+  assert.equal(first.hasMore, true);
+  assert.deepEqual([...first.rows, ...second.rows].map(row => row.text), ['전날', '자정 이후', '계속']);
+  assert.equal(second.hasMore, false);
+  assert.equal(first.rows[1].at, nextDay+'T02:49:59.999+09:00');
+  const rawDay = await get('/api/captions?channel=65&date='+nextDay);
+  assert.deepEqual(rawDay.rows.map(row => row.text), ['이어지는 자막']);
+  const txt = await (await fetch(base+'/api/export?channel=45&date='+meetingDay+'&playback=1')).text();
+  assert.match(txt, /2026-10-21 02:49/);
+  assert.match(txt, /계속/);
+  assert.doesNotMatch(txt, /정확히 3시간 뒤/);
+});
+
+test('이어진 자막만 있는 다음 날을 단일 채널 Playback 날짜 목록에서 제외한다', async t => {
+  const { app, base } = await start(t);
+  const get = async path => (await fetch(base + path)).json();
+  app.store.ingest(raw(1, '자정 전'), source, '2026-10-20T23:55:00+09:00');
+  assert.equal((await get('/api/playback?date=2026-10-20')).channels[0].count, 1);
+  app.store.ingest(raw(1, '자정 후'), source, '2026-10-21T00:05:00+09:00');
+  assert.deepEqual((await get('/api/playback')).dates, ['2026-10-20']);
+  assert.equal((await get('/api/playback?date=2026-10-20')).channels[0].count, 2);
+  assert.equal((await get('/api/captions?date=2026-10-20&playback=1')).rows.length, 2);
+  app.store.ingest(raw(2, '3시간 뒤 자막'), source, '2026-10-21T03:05:00+09:00');
+  assert.deepEqual((await get('/api/playback')).dates, ['2026-10-21', '2026-10-20']);
+  assert.equal((await get('/api/playback?date=2026-10-21')).channels[0].count, 1);
+});
+
 test('GA는 ID가 없으면 삽입하지 않고 설정한 운영 도메인에서만 실행한다', async t => {
   const disabled = await start(t);
   const enabled = await start(t, { gaMeasurementId: 'G-59FNBCPP6F', gaHostname: 'captions.example.test' });

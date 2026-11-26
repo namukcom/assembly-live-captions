@@ -1,5 +1,5 @@
 import { initMedia, isLiveChannel, isPlayableChannel, canReceiveCaptions } from './media.mjs';
-import { parseCaption, segmentKey, seoulSlot } from './lib/caption-format.mjs';
+import { parseCaption, segmentKey, seoulSlot, captionSlot } from './lib/caption-format.mjs';
 
 const $ = id => document.getElementById(id);
 const channelStorageKey = 'assembly-caption-channel';
@@ -197,14 +197,15 @@ function render() {
     const nodes = $('mode').value === 'raw' ? rawArticles : articles;
     for (let index = rebuild ? 0 : renderedCount; index < rows.length; index++) {
       const row = rows[index];
-      const slot = filtered ? null : (row._slot ??= seoulSlot(row.at));
-      if (slot && prevSlot && slot !== prevSlot) {
+      const slot = captionSlot(row.at, playbackMode ? playbackDay : null, row._slot ??= seoulSlot(row.at));
+      const isOvernight = slot?.length > 5;
+      if (slot && slot !== prevSlot && (isOvernight || (!filtered && prevSlot))) {
         const divider = document.createElement('p');
         divider.className = 'time-divider';
         divider.textContent = `─── ${slot} ───`;
         fragment.append(divider);
       }
-      if (slot) prevSlot = slot;
+      if (slot && (!filtered || isOvernight)) prevSlot = slot;
       let article = nodes.get(row.id);
       if (!article) {
         article = document.createElement('article');
@@ -256,13 +257,14 @@ function scheduleRender() {
 
 function applyCaption(row) {
   if (!row || (row.day && viewDay && row.day !== viewDay)) return;
-  if (row.k && segmentIds.has(row.k)) {
-    row.id = segmentIds.get(row.k);
-  } else if (captions.has(row.id) && row.k && captions.get(row.id).k && captions.get(row.id).k !== row.k) {
+  const key = playbackMode ? null : row.k;
+  if (key && segmentIds.has(key)) {
+    row.id = segmentIds.get(key);
+  } else if (key && captions.get(row.id)?.k && captions.get(row.id).k !== key) {
     row.id = nextLiveId++;
   }
   if (row.id >= nextLiveId) nextLiveId = row.id + 1;
-  if (row.k) segmentIds.set(row.k, row.id);
+  if (key) segmentIds.set(key, row.id);
   const old = captions.get(row.id);
   if (!old || old.revision === undefined || row.revision === undefined || old.revision <= row.revision) {
     row._time = old?._time ?? Date.parse(row.at);
@@ -390,9 +392,10 @@ function openStream(token, buffered) {
 async function fetchCaptionPages(mode, token, since = null) {
   const changes = since !== null;
   const cursorParam = changes ? 'since' : 'after';
+  const scope = playbackMode ? '&playback=1' : '';
   let position = since ?? 0;
   while (true) {
-    const page = await getJson(`/api/captions?channel=${encodeURIComponent(channelId)}&date=${encodeURIComponent(selectedDay())}&mode=${mode}&${cursorParam}=${position}&limit=1000`, { signal: loadAbort.signal });
+    const page = await getJson(`/api/captions?channel=${encodeURIComponent(channelId)}&date=${encodeURIComponent(selectedDay())}&mode=${mode}&${cursorParam}=${position}&limit=1000${scope}`, { signal: loadAbort.signal });
     if (token !== generation) return false;
     if (!changes && position === 0) {
       viewDay = page.day;
@@ -702,14 +705,27 @@ $('connect').onchange = () => {
   if (!$('connect').checked) { wantsLive = false; closeStream(); updateStatus(); keepChromeVisible(); }
   else { wantsLive = true; channelId ? resumeView() : refreshChannels(true); }
 };
-$('channel').onchange = () => activateChannel($('channel').value);
+$('channel').onchange = () => {
+  resetSearch();
+  activateChannel($('channel').value);
+};
 $('refresh-channels').onclick = () => refreshChannels(true);
 $('onair-view').onclick = () => switchView(false);
 $('playback-view').onclick = () => switchView(true);
 $('playback-by-date').onclick = () => switchPlaybackOrder('date');
 $('playback-by-committee').onclick = () => switchPlaybackOrder('committee');
-$('playback-date').onchange = () => playbackOrder === 'committee' ? selectCommitteeDate($('playback-date').value) : loadPlayback($('playback-date').value);
-$('playback-channel').onchange = () => playbackOrder === 'committee' ? loadPlayback($('playback-channel').value) : selectPlaybackChannel($('playback-channel').value);
+$('playback-date').onchange = () => {
+  const day = $('playback-date').value;
+  resetSearch();
+  if (playbackOrder === 'committee') selectCommitteeDate(day);
+  else loadPlayback(day);
+};
+$('playback-channel').onchange = () => {
+  const id = $('playback-channel').value;
+  resetSearch();
+  if (playbackOrder === 'committee') loadPlayback(id);
+  else selectPlaybackChannel(id);
+};
 $('playback-retry').onclick = () => loadPlayback($(playbackOrder === 'committee' ? 'playback-channel' : 'playback-date').value);
 function resetSearch() {
   $('search-panel').hidden = true;
@@ -753,7 +769,8 @@ function exportCaptions() {
   if (!channelId) return;
   const link = document.createElement('a');
   const day = selectedDay();
-  link.href = `/api/export?channel=${encodeURIComponent(channelId)}&date=${encodeURIComponent(day)}&mode=${$('mode').value}`;
+  const scope = playbackMode ? '&playback=1' : '';
+  link.href = `/api/export?channel=${encodeURIComponent(channelId)}&date=${encodeURIComponent(day)}&mode=${$('mode').value}${scope}`;
   link.download = `captions-${channelId}-${day}.txt`; link.click();
 }
 $('txt').onclick = exportCaptions;

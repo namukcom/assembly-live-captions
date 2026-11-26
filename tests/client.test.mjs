@@ -122,6 +122,11 @@ test('ON AIR 채널은 wss를 먼저 연결해 버퍼링하고 /api/captions와 
         ? [{ id: '77', name: '지난 위원회', count: 1, subjects: ['오전 안건', '오후 안건'] }, { id: '33', name: '복지위', count: 1, subjects: [] }]
         : [{ id: '24', name: '운영위', count: 1 }] } : { dates: ['2026-10-13', '2026-10-12'] } };
       if (pathname === '/api/captions' && searchParams.get('channel') === failedPlaybackCaptionChannel) return { ok: false, status: 503 };
+      if (pathname === '/api/captions' && date === '2026-10-11') return { ok: true, json: async () => ({ day: date,
+        rows: [
+          { id: 95, k: '0:1', text: '지난 날짜의 확정 자막', at: '2026-10-11T14:55:00Z' },
+          { id: 96, k: '0:1', text: '자정 이후 자막', at: '2026-10-11T15:21:00Z' },
+        ], cursor: 96, hasMore: false }) };
       if (date && date !== '2026-10-14') return { ok: true, json: async () => ({ day: date,
         rows: [{ id: 95, text: '지난 날짜의 확정 자막', at: `${date}T08:00:00Z` }], cursor: 95, hasMore: false }) };
       const after = searchParams.get('after');
@@ -224,6 +229,19 @@ test('ON AIR 채널은 wss를 먼저 연결해 버퍼링하고 /api/captions와 
   assert.ok(requests.some(url => url.includes('/api/captions?channel=77&date=2026-10-13')));
   assert.equal(nodes.rows.children[0].textContent, '지난 날짜의 확정 자막');
   assert.equal(scroller.scrollTop, 0);
+  function changeSelectionWithSearch(id, value) {
+    nodes['search-toggle'].onclick();
+    nodes.search.value = '없는 검색어';
+    nodes.search.oninput(); flush();
+    assert.equal(nodes['search-result-status'].textContent, '검색 결과 없음');
+    assert.equal(nodes.rows.children.filter(row => row.tag === 'article').length, 0);
+    nodes['search-toggle'].focused = false;
+    nodes[id].value = value; nodes[id].onchange();
+    assert.equal(nodes.search.value, '', `${id} 변경 즉시 이전 검색 조건을 초기화한다`);
+    assert.equal(nodes['search-panel'].hidden, true);
+    assert.equal(nodes['search-toggle'].attributes['aria-expanded'], 'false');
+    assert.equal(nodes['search-toggle'].focused, false, '검색 버튼으로 초점을 옮기지 않는다');
+  }
   nodes['playback-by-committee'].onclick(); await settle(); await settle(); flush();
   assert.equal(nodes['playback-by-committee'].attributes['aria-pressed'], 'true');
   assert.equal(nodes['playback-filters'].children[0], nodes['playback-channel-field']);
@@ -231,12 +249,16 @@ test('ON AIR 채널은 wss를 먼저 연결해 버퍼링하고 /api/captions와 
   assert.equal(nodes['playback-date'].value, '2026-10-13');
   assert.deepEqual(nodes['playback-date'].children.map(option => option.value), ['2026-10-13', '2026-10-11']);
   assert.equal(nodes['playback-date'].children[0].textContent, '2026-10-13 (화) · 오전 안건 외 1건');
-  nodes['playback-date'].value = '2026-10-11'; nodes['playback-date'].onchange(); await settle(); flush();
+  changeSelectionWithSearch('playback-date', '2026-10-11'); await settle(); flush();
   assert.ok(requests.some(url => url.includes('/api/captions?channel=77&date=2026-10-11')));
   assert.equal(nodes['playback-agenda'].hidden, true);
+  assert.deepEqual(nodes.rows.children.map(row => row.textContent), [
+    '지난 날짜의 확정 자막', '─── 2026-10-12 00:21 ───', '자정 이후 자막',
+  ]);
+  assert.ok(requests.some(url => url.includes('date=2026-10-11') && url.includes('playback=1')));
   nodes['playback-date'].value = '2026-10-13'; nodes['playback-date'].onchange(); await settle(); flush();
   delayCommitteeDates = true;
-  nodes['playback-channel'].value = '24'; nodes['playback-channel'].onchange(); await settle();
+  changeSelectionWithSearch('playback-channel', '24'); await settle();
   nodes['playback-by-date'].onclick(); await settle(); await settle(); flush();
   releaseCommitteeDates(); await settle(); flush();
   assert.equal(nodes['playback-filters'].children[0], nodes['playback-date-field']);
@@ -245,11 +267,13 @@ test('ON AIR 채널은 wss를 먼저 연결해 버퍼링하고 /api/captions와 
   failedPlaybackCaptionChannel = '33';
   nodes['playback-channel'].value = '33'; nodes['playback-channel'].onchange(); await settle(); flush();
   assert.equal(nodes['playback-retry'].hidden, false);
-  nodes['playback-channel'].value = '77'; nodes['playback-channel'].onchange(); await settle(); flush();
+  changeSelectionWithSearch('playback-channel', '77'); await settle(); flush();
   assert.equal(nodes['playback-retry'].hidden, true, '실패한 기록에서 다른 채널로 바꾸면 재시도 버튼을 숨긴다');
-  nodes['playback-date'].value = '2026-10-12'; nodes['playback-date'].onchange(); await settle(); flush();
+  assert.equal(nodes.rows.children[0].textContent, '지난 날짜의 확정 자막');
+  changeSelectionWithSearch('playback-date', '2026-10-12'); await settle(); flush();
   assert.deepEqual(nodes['playback-channel'].children.map(option => option.value), ['24']);
   assert.ok(requests.some(url => url.includes('/api/captions?channel=24&date=2026-10-12')));
+  assert.equal(nodes.rows.children[0].textContent, '지난 날짜의 확정 자막');
   nodes['onair-view'].onclick(); await settle(); await settle(); flush();
   assert.equal(nodes.connect.disabled, false); assert.equal(streams.length, 3);
   nodes.mode.value = 'final'; nodes.mode.onchange(); flush(); assert.equal(nodes.rows.children[0].tag, 'p');
@@ -325,7 +349,7 @@ test('ON AIR 채널은 wss를 먼저 연결해 버퍼링하고 /api/captions와 
   compactScreen.matches = true;
   documentHandlers.get('touchstart')();
   document.activeElement = nodes.channel; nodes.channel.emit('focus');
-  nodes.channel.value = '45'; nodes.channel.onchange(); await settle(); await settle(); flush();
+  changeSelectionWithSearch('channel', '45'); await settle(); await settle(); flush();
   assert.equal(nodes.channel.value, '45');
   assert.equal(timers.size, 1, '모바일 채널 전환 후 선택창에 포커스가 남아도 자동 숨김을 예약한다');
   [...timers.values()].at(-1)(); timers.clear();
